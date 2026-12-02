@@ -1,19 +1,21 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12 (API 31) and higher data extraction rules.
+  Per VOCA-Vault Audit #5 & Decision D-009:
+  Cloud backup excludes recordings, STT models, and Room databases so user audio,
+  transcripts, and notes are not uploaded to Google cloud backup.
+  Device-to-device transfer also excludes large audio/model/database files by default
+  until D-009 explicitly approves a restore strategy.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="file" path="recordings/" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="database" path="." />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="recordings/" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="database" path="." />
     </device-transfer>
-    -->
 </data-extraction-rules>

@@ -12,13 +12,21 @@
 /captures
 .externalNativeBuild
 .cxx
-local.properties
 
 # === Play Store Release & Secrets ===
 *.jks
 *.keystore
 keystore.properties
-local.properties
+*-service-account*.json
+play-store-key.json
+*.p12
+*.pem
 *.aab
 *.apk
 setup-repo.sh
+
+# === On-Device AI Models & Personal Test Audio ===
+*.onnx
+*.bin
+*.tflite
+*.wav
