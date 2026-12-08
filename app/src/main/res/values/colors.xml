@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="voca_blue_primary">#FF1E5B94</color>
+    <color name="voca_surface_light">#FFF8FAFC</color>
+    <color name="voca_surface_dark">#FF0B1118</color>
 </resources>
