@@ -1,21 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 12 (API 31) and higher data extraction rules.
-  Per VOCA-Vault Audit #5 & Decision D-009:
-  Cloud backup excludes recordings, STT models, and Room databases so user audio,
-  transcripts, and notes are not uploaded to Google cloud backup.
-  Device-to-device transfer also excludes large audio/model/database files by default
-  until D-009 explicitly approves a restore strategy.
+  Per D-009 & Handoff Blueprint: exclude all domains from cloud backup and device-to-device transfer
+  so user audio recordings, AI models, scripts, and Room databases remain strictly local-first.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="file" path="recordings/" />
-        <exclude domain="file" path="models/" />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
         <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="file" path="recordings/" />
-        <exclude domain="file" path="models/" />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
         <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </device-transfer>
 </data-extraction-rules>

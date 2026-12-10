@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "VOCA"
 include(":app")
- 
+include(":dsp")
