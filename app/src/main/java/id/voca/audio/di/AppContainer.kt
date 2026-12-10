@@ -33,7 +33,10 @@ class AppContainer(context: Context) {
         PracticePresetRepository(database.practicePresetDao())
     }
     val projectRepository: ProjectRepository by lazy {
-        ProjectRepository(database.projectDao())
+        ProjectRepository(
+            projectDao = database.projectDao(),
+            audioFileManager = audioFileManager,
+        )
     }
     val sessionRepository: RecordingSessionRepository by lazy {
         RecordingSessionRepository(

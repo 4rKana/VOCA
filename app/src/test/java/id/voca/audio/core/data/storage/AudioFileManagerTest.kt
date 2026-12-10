@@ -48,4 +48,17 @@ class AudioFileManagerTest {
         assertFalse(orphanFile.exists())
         assertTrue(knownFile.exists())
     }
+
+    @Test
+    fun referenceFileNamingSanitizesExtensionAndDeletesSafely() {
+        val manager = AudioFileManager(tempFolder.newFolder("files"))
+        val refName = manager.createReferenceFileName("../PDF!")
+        assertTrue(refName.startsWith("ref_"))
+        assertTrue(refName.endsWith(".pdf"))
+
+        val refFile = manager.resolveReferenceFile(refName).apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        assertEquals(manager.referencesDir.canonicalPath, refFile.parentFile?.canonicalPath)
+        assertTrue(manager.deleteReferenceFileSafely(refName))
+        assertFalse(refFile.exists())
+    }
 }

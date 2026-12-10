@@ -79,4 +79,60 @@
     <string name="history_delete_title">Hapus Sesi Rekaman?</string>
     <string name="history_delete_body">Sesi dan berkas audio lokalnya akan dihapus permanen dari perangkat ini.</string>
     <string name="history_delete_confirm">Hapus</string>
+
+    <string name="practice_create_preset">Buat Preset Custom</string>
+    <string name="practice_create_project">Buat Proyek</string>
+    <string name="practice_start_session">Mulai Latihan</string>
+    <string name="practice_edit_project">Edit Proyek</string>
+    <string name="practice_preset_dialog_title">Preset Latihan Custom</string>
+    <string name="practice_preset_name_label">Nama Preset</string>
+    <string name="practice_preset_desc_label">Deskripsi (opsional)</string>
+    <string name="practice_preset_target_label">Target Durasi Default (detik)</string>
+    <string name="practice_preset_save">Simpan Preset</string>
+    <string name="practice_preset_delete_title">Hapus Preset Custom?</string>
+    <string name="practice_preset_delete_body">Preset custom ini akan dihapus. Proyek yang sudah ada tetap aman.</string>
+
+    <string name="project_editor_new_title">Proyek Latihan Baru</string>
+    <string name="project_editor_edit_title">Edit Proyek Latihan</string>
+    <string name="project_title_label">Judul Proyek</string>
+    <string name="project_desc_label">Deskripsi (opsional)</string>
+    <string name="project_preset_label">Pilih Preset</string>
+    <string name="project_target_min_label">Menit</string>
+    <string name="project_target_sec_label">Detik</string>
+    <string name="project_script_label">Teks / Skrip / Lirik</string>
+    <string name="project_reference_section">Referensi (PDF / Gambar / Audio)</string>
+    <string name="project_reference_pick">Pilih File Referensi</string>
+    <string name="project_reference_clear">Lepas Referensi</string>
+    <string name="project_reference_ppt_hint">Punya file .pptx? Ekspor ke PDF terlebih dahulu agar bisa ditampilkan langsung di VOCA.</string>
+    <string name="project_save_cta">Simpan Proyek</string>
+    <string name="project_delete_cta">Hapus Proyek</string>
+    <string name="project_delete_title">Hapus Proyek Ini?</string>
+    <string name="project_delete_body">Proyek dan salinan file referensinya akan dihapus dari perangkat.</string>
+
+    <string name="session_timer_label">Timer Latihan</string>
+    <string name="session_mark_section">Tandai Bagian</string>
+    <string name="session_finish_analyze">Selesai &amp; Analisis</string>
+    <string name="session_finish_no_audio">Selesai Latihan</string>
+    <string name="session_back_confirm_title">Sesi Latihan Sedang Berlangsung</string>
+    <string name="session_back_confirm_body">Jika keluar sekarang, rekaman latihan yang sedang berjalan akan dibatalkan dan dihapus.</string>
+    <string name="session_text_smaller">A-</string>
+    <string name="session_text_larger">A+</string>
+
+    <string name="review_title">Review Latihan</string>
+    <string name="review_open_studio">Buka di Studio Record</string>
+    <string name="review_metrics_title">Ringkasan Metrik Nyata</string>
+    <string name="review_waveform_title">Linimasa Audio &amp; Marker</string>
+    <string name="review_markers_empty">Belum ada marker pada linimasa ini.</string>
+    <string name="review_add_note_label">Catatan pada posisi %1$s</string>
+    <string name="review_add_note_cta">Tambah Catatan</string>
+    <string name="review_self_rating_label">Penilaian Diri</string>
+    <string name="review_general_notes_label">Catatan Evaluasi Umum</string>
+    <string name="review_save_notes_cta">Simpan Evaluasi</string>
+    <string name="review_notes_saved">Evaluasi sesi tersimpan.</string>
+    <string name="review_audio_missing">File audio tidak ditemukan di penyimpanan privat.</string>
+
+    <string name="ref_pdf_prev">Sebelumnya</string>
+    <string name="ref_pdf_next">Berikutnya</string>
+    <string name="ref_pdf_page_fmt">Halaman %1$d / %2$d</string>
+    <string name="ref_video_unsupported">Referensi video dijadwalkan pada Fase 2.</string>
 </resources>

@@ -28,6 +28,17 @@ class RecordingSessionRepository(
     fun observeMarkers(sessionId: Long): Flow<List<TimelineMarkerEntity>> =
         markerDao.observeBySession(sessionId)
 
+    suspend fun addMarker(marker: TimelineMarkerEntity): Long = markerDao.insert(marker)
+
+    suspend fun replaceSystemMarkers(sessionId: Long, markers: List<TimelineMarkerEntity>) {
+        markerDao.deleteBySessionAndSource(sessionId)
+        if (markers.isNotEmpty()) {
+            markerDao.insertAll(markers)
+        }
+    }
+
+    suspend fun deleteMarker(markerId: Long): Boolean = markerDao.deleteById(markerId) > 0
+
     /**
      * Menghapus baris sesi di Room terlebih dahulu baru menghapus berkas WAV privat
      * agar tidak meninggalkan baris tanpa audio bila penghapusan DB gagal.

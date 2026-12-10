@@ -1,7 +1,12 @@
 package id.voca.audio.core.data.storage
 
 import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -42,6 +47,52 @@ class AudioFileManager(rootFilesDir: File) {
         if (fileName.isNullOrBlank()) return false
         return runCatching {
             val file = resolveRecordingFile(fileName)
+            !file.exists() || file.delete()
+        }.getOrDefault(false)
+    }
+
+    fun createReferenceFileName(extension: String): String {
+        val safeExt = extension.lowercase(Locale.US)
+            .filter { it.isLetterOrDigit() }
+            .ifBlank { "bin" }
+            .take(12)
+        return "ref_${UUID.randomUUID()}.$safeExt"
+    }
+
+    suspend fun importReferenceUri(
+        context: Context,
+        uri: Uri,
+        extension: String,
+    ): File = withContext(Dispatchers.IO) {
+        val fileName = createReferenceFileName(extension)
+        val targetFile = resolveReferenceFile(fileName)
+        val tmpFile = File(targetFile.parentFile, "$fileName.tmp")
+        try {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: error("Tidak dapat membuka berkas referensi dari URI.")
+            input.use { stream ->
+                FileOutputStream(tmpFile).use { output ->
+                    stream.copyTo(output)
+                    output.flush()
+                }
+            }
+            if (targetFile.exists()) {
+                targetFile.delete()
+            }
+            check(tmpFile.renameTo(targetFile)) {
+                "Gagal menyimpan salinan referensi lokal."
+            }
+            targetFile
+        } catch (t: Throwable) {
+            tmpFile.delete()
+            throw t
+        }
+    }
+
+    fun deleteReferenceFileSafely(fileName: String?): Boolean {
+        if (fileName.isNullOrBlank()) return false
+        return runCatching {
+            val file = resolveReferenceFile(fileName)
             !file.exists() || file.delete()
         }.getOrDefault(false)
     }
