@@ -3,6 +3,7 @@ package id.voca.audio.di
 import android.content.Context
 import id.voca.audio.core.audio.AudioExporter
 import id.voca.audio.core.audio.MossFormerSpeechDenoiser
+import id.voca.audio.core.audio.RecordingSessionController
 import id.voca.audio.core.audio.SherpaSpeechDenoiser
 import id.voca.audio.core.audio.StudioProcessingPipeline
 import id.voca.audio.core.audio.model.AiModelManager
@@ -61,6 +62,12 @@ class AppContainer(context: Context) {
         )
     }
     val audioExporter: AudioExporter by lazy { AudioExporter(appContext) }
+    val recordingController: RecordingSessionController by lazy {
+        RecordingSessionController(
+            context = appContext,
+            scope = applicationScope,
+        )
+    }
 
     fun initializeAsync() {
         applicationScope.launch(Dispatchers.IO) {

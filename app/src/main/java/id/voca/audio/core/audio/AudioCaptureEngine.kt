@@ -23,17 +23,27 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.log10
 import kotlin.math.sqrt
 
 data class CaptureState(
     val isRecording: Boolean = false,
+    val isPaused: Boolean = false,
     val elapsedMs: Long = 0L,
     val levelNormalized: Float = 0f,
     val audioSourceLabel: String = "",
+    val activeFile: File? = null,
     val lastRecordedFile: File? = null,
     val lastRecordedBytes: Long = 0L,
     val errorMessage: String? = null,
+)
+
+data class CapturedAudioResult(
+    val file: File,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val sampleRateHz: Int,
 )
 
 /**
@@ -47,9 +57,12 @@ class AudioCaptureEngine(
     val state: StateFlow<CaptureState> = _state.asStateFlow()
 
     private var recordJob: Job? = null
+    private val pausedFlag = AtomicBoolean(false)
+    private val discardOnStopFlag = AtomicBoolean(false)
+    private var lastDurationMs: Long = 0L
 
     @SuppressLint("MissingPermission")
-    fun startRecording() {
+    fun startRecording(targetFile: File? = null) {
         if (_state.value.isRecording) return
 
         val (audioRecord, sourceLabel) = createAudioRecord() ?: run {
@@ -57,16 +70,26 @@ class AudioCaptureEngine(
             return
         }
 
-        val recordingsDir = File(context.filesDir, "recordings").apply { mkdirs() }
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val targetFile = File(recordingsDir, "rec_${timestamp}_raw.wav")
+        val resolvedFile = targetFile?.also { it.parentFile?.mkdirs() } ?: run {
+            val recordingsDir = File(context.filesDir, "recordings").apply { mkdirs() }
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            File(recordingsDir, "rec_${timestamp}_raw.wav")
+        }
+
+        pausedFlag.set(false)
+        discardOnStopFlag.set(false)
+        lastDurationMs = 0L
 
         _state.update {
             it.copy(
                 isRecording = true,
+                isPaused = false,
                 elapsedMs = 0L,
                 levelNormalized = 0f,
                 audioSourceLabel = sourceLabel,
+                activeFile = resolvedFile,
+                lastRecordedFile = null,
+                lastRecordedBytes = 0L,
                 errorMessage = null,
             )
         }
@@ -80,16 +103,22 @@ class AudioCaptureEngine(
             ).coerceAtLeast(4096)
             val buffer = ShortArray(minBufBytes / 2)
             val byteBuffer = ByteArray(buffer.size * 2)
-            val startTimeMs = System.currentTimeMillis()
 
             try {
-                BufferedOutputStream(FileOutputStream(targetFile)).use { out ->
+                BufferedOutputStream(FileOutputStream(resolvedFile)).use { out ->
                     WavHeader.writePlaceholder(out, sampleRate = SAMPLE_RATE, channels = 1)
                     audioRecord.startRecording()
 
                     while (isActive && _state.value.isRecording) {
                         val readSamples = audioRecord.read(buffer, 0, buffer.size)
                         if (readSamples > 0) {
+                            if (pausedFlag.get()) {
+                                if (_state.value.levelNormalized != 0f) {
+                                    _state.update { it.copy(levelNormalized = 0f) }
+                                }
+                                continue
+                            }
+
                             var sumSq = 0.0
                             var byteIdx = 0
                             for (i in 0 until readSamples) {
@@ -105,11 +134,11 @@ class AudioCaptureEngine(
                             val rms = sqrt(sumSq / readSamples).coerceAtLeast(1e-6)
                             val db = 20.0 * log10(rms)
                             val meter = ((db + 60.0) / 60.0).toFloat().coerceIn(0f, 1f)
-                            val elapsed = System.currentTimeMillis() - startTimeMs
+                            val elapsedMs = ((dataBytesWritten / 2L) * 1_000L) / SAMPLE_RATE
 
                             _state.update {
                                 it.copy(
-                                    elapsedMs = elapsed,
+                                    elapsedMs = elapsedMs,
                                     levelNormalized = meter,
                                 )
                             }
@@ -129,32 +158,85 @@ class AudioCaptureEngine(
                 }
                 audioRecord.release()
 
-                if (dataBytesWritten > 0L) {
-                    WavHeader.patchSizes(targetFile, dataBytesWritten)
+                val shouldDiscard = discardOnStopFlag.getAndSet(false)
+                pausedFlag.set(false)
+
+                if (!shouldDiscard && dataBytesWritten > 0L) {
+                    WavHeader.patchSizes(resolvedFile, dataBytesWritten)
+                    val durationMs = ((dataBytesWritten / 2L) * 1_000L) / SAMPLE_RATE
+                    lastDurationMs = durationMs
                     _state.update {
                         it.copy(
                             isRecording = false,
+                            isPaused = false,
+                            elapsedMs = durationMs,
                             levelNormalized = 0f,
-                            lastRecordedFile = targetFile,
-                            lastRecordedBytes = targetFile.length(),
+                            activeFile = null,
+                            lastRecordedFile = resolvedFile,
+                            lastRecordedBytes = resolvedFile.length(),
                         )
                     }
                 } else {
-                    targetFile.delete()
-                    _state.update { it.copy(isRecording = false, levelNormalized = 0f) }
+                    resolvedFile.delete()
+                    lastDurationMs = 0L
+                    _state.update {
+                        it.copy(
+                            isRecording = false,
+                            isPaused = false,
+                            elapsedMs = 0L,
+                            levelNormalized = 0f,
+                            activeFile = null,
+                            lastRecordedFile = null,
+                            lastRecordedBytes = 0L,
+                        )
+                    }
                 }
             }
         }
     }
 
-    suspend fun stopRecording(): File? {
-        if (!_state.value.isRecording) return _state.value.lastRecordedFile
-        _state.update { it.copy(isRecording = false) }
-        withContext(Dispatchers.IO) {
-            recordJob?.join()
+    fun pauseRecording() {
+        if (!_state.value.isRecording || pausedFlag.get()) return
+        pausedFlag.set(true)
+        _state.update { it.copy(isPaused = true, levelNormalized = 0f) }
+    }
+
+    fun resumeRecording() {
+        if (!_state.value.isRecording || !pausedFlag.get()) return
+        pausedFlag.set(false)
+        _state.update { it.copy(isPaused = false) }
+    }
+
+    suspend fun stopRecording(): File? = stopRecordingWithResult()?.file
+
+    suspend fun stopRecordingWithResult(): CapturedAudioResult? {
+        if (_state.value.isRecording) {
+            _state.update { it.copy(isRecording = false, isPaused = false) }
+            withContext(Dispatchers.IO) {
+                recordJob?.join()
+            }
+            recordJob = null
         }
-        recordJob = null
-        return _state.value.lastRecordedFile
+        val file = _state.value.lastRecordedFile ?: return null
+        return CapturedAudioResult(
+            file = file,
+            durationMs = lastDurationMs,
+            sizeBytes = _state.value.lastRecordedBytes,
+            sampleRateHz = SAMPLE_RATE,
+        )
+    }
+
+    suspend fun cancelAndDelete() {
+        val activeTarget = _state.value.activeFile
+        if (_state.value.isRecording) {
+            discardOnStopFlag.set(true)
+            _state.update { it.copy(isRecording = false, isPaused = false) }
+            withContext(Dispatchers.IO) {
+                recordJob?.join()
+            }
+            recordJob = null
+        }
+        activeTarget?.delete()
     }
 
     /**

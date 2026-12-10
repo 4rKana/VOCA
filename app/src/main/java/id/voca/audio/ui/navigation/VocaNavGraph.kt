@@ -19,16 +19,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import id.voca.audio.R
 import id.voca.audio.di.AppContainer
 import id.voca.audio.ui.history.HistoryScreen
 import id.voca.audio.ui.models.ModelManagerScreen
 import id.voca.audio.ui.practice.PracticeHomeScreen
 import id.voca.audio.ui.record.RecordStudioHomeScreen
+import id.voca.audio.ui.record.RecordStudioSessionScreen
 
 object VocaRoutes {
     // Top-level tabs (2 Mode Utama + Riwayat + Model AI)
@@ -37,11 +40,15 @@ object VocaRoutes {
     const val HISTORY = "history"
     const val MODELS = "models"
 
-    // Sub-routes Tahap 3
+    // Sub-routes
     const val PRACTICE_PROJECT_EDITOR = "practice_project_editor"
     const val PRACTICE_SESSION = "practice_session"
     const val PRACTICE_REVIEW = "practice_review"
     const val RECORD_SESSION_STUDIO = "record_session_studio"
+    const val ARG_SESSION_ID = "sessionId"
+    const val RECORD_SESSION_STUDIO_PATTERN = "$RECORD_SESSION_STUDIO/{$ARG_SESSION_ID}"
+
+    fun recordSessionStudio(sessionId: Long = 0L): String = "$RECORD_SESSION_STUDIO/$sessionId"
 }
 
 private data class TopLevelDestination(
@@ -81,35 +88,38 @@ fun VocaNavGraph(
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val showBottomBar = topLevelDestinations.any { it.route == currentDestination?.route }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
-            NavigationBar {
-                topLevelDestinations.forEach { destination ->
-                    val selected = currentDestination?.hierarchy?.any { it.route == destination.route } == true
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            if (showBottomBar) {
+                NavigationBar {
+                    topLevelDestinations.forEach { destination ->
+                        val selected = currentDestination?.hierarchy?.any { it.route == destination.route } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(destination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                painter = painterResource(id = destination.iconRes),
-                                contentDescription = stringResource(id = destination.labelRes),
-                            )
-                        },
-                        label = {
-                            Text(text = stringResource(id = destination.labelRes))
-                        },
-                    )
+                            },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(id = destination.iconRes),
+                                    contentDescription = stringResource(id = destination.labelRes),
+                                )
+                            },
+                            label = {
+                                Text(text = stringResource(id = destination.labelRes))
+                            },
+                        )
+                    }
                 }
             }
         },
@@ -130,6 +140,13 @@ fun VocaNavGraph(
             composable(route = VocaRoutes.RECORD_STUDIO) {
                 RecordStudioHomeScreen(
                     modelManager = container.modelManager,
+                    sessionRepository = container.sessionRepository,
+                    onStartNewStudioSession = {
+                        navController.navigate(VocaRoutes.recordSessionStudio(0L))
+                    },
+                    onOpenSession = { sessionId ->
+                        navController.navigate(VocaRoutes.recordSessionStudio(sessionId))
+                    },
                     onOpenModelManager = {
                         navController.navigate(VocaRoutes.MODELS) {
                             popUpTo(navController.graph.findStartDestination().id) {
@@ -145,10 +162,34 @@ fun VocaNavGraph(
                 HistoryScreen(
                     sessionRepository = container.sessionRepository,
                     audioFileManager = container.audioFileManager,
+                    onOpenSession = { session ->
+                        navController.navigate(VocaRoutes.recordSessionStudio(session.id))
+                    },
                 )
             }
             composable(route = VocaRoutes.MODELS) {
                 ModelManagerScreen(modelManager = container.modelManager)
+            }
+            composable(
+                route = VocaRoutes.RECORD_SESSION_STUDIO_PATTERN,
+                arguments = listOf(
+                    navArgument(VocaRoutes.ARG_SESSION_ID) {
+                        type = NavType.LongType
+                        defaultValue = 0L
+                    },
+                ),
+            ) { backStackEntry ->
+                val sessionId = backStackEntry.arguments?.getLong(VocaRoutes.ARG_SESSION_ID) ?: 0L
+                RecordStudioSessionScreen(
+                    sessionId = sessionId,
+                    container = container,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenModelManager = {
+                        navController.navigate(VocaRoutes.MODELS) {
+                            launchSingleTop = true
+                        }
+                    },
+                )
             }
         }
     }
