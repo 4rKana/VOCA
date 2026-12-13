@@ -38,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,23 +47,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import id.voca.audio.R
 import id.voca.audio.core.data.local.MarkerSource
-import id.voca.audio.core.data.local.RecordingSessionEntity
 import id.voca.audio.core.data.local.TimelineMarkerEntity
 import id.voca.audio.core.data.local.ValidatedMarkerType
 import id.voca.audio.di.AppContainer
 import id.voca.audio.ui.theme.VocaMarkerColors
 import id.voca.dsp.PracticeAudioAnalyzer
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -77,48 +77,51 @@ fun PracticeReviewScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    var session by remember { mutableStateOf<RecordingSessionEntity?>(null) }
-    var noteInput by remember { mutableStateOf("") }
-    var generalNotesInput by remember { mutableStateOf("") }
-    var selfRatingInput by remember { mutableStateOf<Int?>(null) }
-    var statusNotice by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val viewModel: PracticeReviewViewModel = viewModel(
+        key = "practice_review_$sessionId",
+        factory = PracticeReviewViewModel.factory(sessionId, container),
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val markers by viewModel.markersFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val savedNotice = stringResource(R.string.review_notes_saved)
 
-    val markers by container.sessionRepository
-        .observeMarkers(sessionId)
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-
-    LaunchedEffect(sessionId) {
-        val loaded = withContext(Dispatchers.IO) { container.sessionRepository.getById(sessionId) }
-        session = loaded
-        if (loaded != null) {
-            generalNotesInput = loaded.generalNotes
-            selfRatingInput = loaded.selfRating
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.reloadSession()
+            }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val activeSession = session
-    val audioFile: File? = remember(activeSession?.rawAudioFileName, activeSession?.studioAudioFileName) {
-        val fileName = activeSession?.studioAudioFileName ?: activeSession?.rawAudioFileName
-        fileName?.let {
-            runCatching { container.audioFileManager.resolveRecordingFile(it) }.getOrNull()
-        }?.takeIf { it.exists() }
-    }
+    val activeSession = uiState.session
+    val audioFile = uiState.audioFile
 
     val player = remember(audioFile?.absolutePath) {
         audioFile?.let { file ->
-            ExoPlayer.Builder(context).build().apply {
-                setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-                prepare()
-            }
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                .build()
+            ExoPlayer.Builder(context)
+                .setAudioAttributes(audioAttributes, true)
+                .build()
+                .apply {
+                    setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                    prepare()
+                }
         }
     }
 
     var isPlaying by remember(player) { mutableStateOf(false) }
     var positionMs by remember(player) { mutableLongStateOf(0L) }
     var playerDurationMs by remember(player) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(player, uiState.playbackSpeed) {
+        player?.setPlaybackSpeed(uiState.playbackSpeed)
+    }
 
     DisposableEffect(player) {
         if (player == null) {
@@ -181,7 +184,7 @@ fun PracticeReviewScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            statusNotice?.let { msg ->
+            uiState.statusNotice?.let { msg ->
                 item {
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -194,7 +197,6 @@ fun PracticeReviewScreen(
             }
 
             if (activeSession != null) {
-                // Bridge to Studio Record
                 item {
                     Button(
                         onClick = {
@@ -207,7 +209,6 @@ fun PracticeReviewScreen(
                     }
                 }
 
-                // Player & Waveform Timeline
                 item {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -294,12 +295,30 @@ fun PracticeReviewScreen(
                                         Text(text = "+5 dtk")
                                     }
                                 }
+
+                                Text(
+                                    text = stringResource(R.string.review_speed_label),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PracticeReviewViewModel.PLAYBACK_SPEEDS.forEach { speed ->
+                                        val speedLabel = if ((speed * 100f).toInt() % 10 == 0) {
+                                            String.format(Locale.US, "%.1fx", speed)
+                                        } else {
+                                            String.format(Locale.US, "%.2fx", speed)
+                                        }
+                                        FilterChip(
+                                            selected = uiState.playbackSpeed == speed,
+                                            onClick = { viewModel.setPlaybackSpeed(speed) },
+                                            label = { Text(speedLabel) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Honest Metrics Card
                 item {
                     val longPauseCount = markers.count { it.type == ValidatedMarkerType.LONG_PAUSE.name }
                     val targetSec = activeSession.targetDurationSecSnapshot
@@ -334,7 +353,6 @@ fun PracticeReviewScreen(
                     }
                 }
 
-                // Add timestamp note + markers list
                 item {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -342,8 +360,8 @@ fun PracticeReviewScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OutlinedTextField(
-                                value = noteInput,
-                                onValueChange = { noteInput = it },
+                                value = uiState.noteInput,
+                                onValueChange = viewModel::updateNoteInput,
                                 label = {
                                     Text(
                                         text = stringResource(
@@ -356,24 +374,8 @@ fun PracticeReviewScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Button(
-                                enabled = noteInput.isNotBlank(),
-                                onClick = {
-                                    val text = noteInput.trim()
-                                    val ts = positionMs
-                                    noteInput = ""
-                                    scope.launch {
-                                        container.sessionRepository.addMarker(
-                                            TimelineMarkerEntity(
-                                                sessionId = activeSession.id,
-                                                timestampMs = ts,
-                                                durationMs = 0L,
-                                                type = ValidatedMarkerType.USER_NOTE.name,
-                                                source = MarkerSource.USER.name,
-                                                label = text,
-                                            ),
-                                        )
-                                    }
-                                },
+                                enabled = uiState.noteInput.isNotBlank(),
+                                onClick = { viewModel.addTimestampNote(positionMs) },
                             ) {
                                 Text(text = stringResource(R.string.review_add_note_cta))
                             }
@@ -398,13 +400,10 @@ fun PracticeReviewScreen(
                             player?.seekTo(marker.timestampMs)
                             positionMs = marker.timestampMs
                         },
-                        onDelete = {
-                            scope.launch { container.sessionRepository.deleteMarker(marker.id) }
-                        },
+                        onDelete = { viewModel.deleteMarker(marker.id) },
                     )
                 }
 
-                // Self rating + general notes
                 item {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
@@ -418,34 +417,22 @@ fun PracticeReviewScreen(
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 (1..5).forEach { rating ->
                                     FilterChip(
-                                        selected = selfRatingInput == rating,
-                                        onClick = { selfRatingInput = rating },
+                                        selected = uiState.selfRatingInput == rating,
+                                        onClick = { viewModel.selectRating(rating) },
                                         label = { Text("$rating ★") },
                                     )
                                 }
                             }
 
                             OutlinedTextField(
-                                value = generalNotesInput,
-                                onValueChange = { generalNotesInput = it },
+                                value = uiState.generalNotesInput,
+                                onValueChange = viewModel::updateGeneralNotes,
                                 label = { Text(stringResource(R.string.review_general_notes_label)) },
                                 minLines = 3,
                                 modifier = Modifier.fillMaxWidth(),
                             )
 
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        val updated = activeSession.copy(
-                                            selfRating = selfRatingInput,
-                                            generalNotes = generalNotesInput.trim(),
-                                        )
-                                        container.sessionRepository.updateSession(updated)
-                                        session = updated
-                                        statusNotice = savedNotice
-                                    }
-                                },
-                            ) {
+                            Button(onClick = { viewModel.saveEvaluation(savedNotice) }) {
                                 Text(text = stringResource(R.string.review_save_notes_cta))
                             }
                         }
@@ -544,8 +531,14 @@ private fun MarkerItemRow(
                     text = "${formatDurationMs(marker.timestampMs)} · ${marker.label}",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                val typeLabel = when (marker.type) {
+                    ValidatedMarkerType.USER_NOTE.name -> stringResource(R.string.marker_type_user_note)
+                    ValidatedMarkerType.SECTION_MARKER.name -> stringResource(R.string.marker_type_section)
+                    ValidatedMarkerType.LONG_PAUSE.name -> stringResource(R.string.marker_type_long_pause)
+                    else -> marker.type
+                }
                 Text(
-                    text = marker.type,
+                    text = typeLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

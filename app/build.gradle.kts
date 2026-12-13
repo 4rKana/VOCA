@@ -41,9 +41,8 @@ android {
 
     buildTypes {
         release {
-            // TODO(VOCA-15): Enable R8 minification & resource shrinking after finalizing Room/Media3/JNI keep rules
             optimization {
-                enable = false
+                enable = true
             }
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")

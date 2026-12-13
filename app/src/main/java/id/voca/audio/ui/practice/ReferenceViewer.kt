@@ -40,6 +40,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -116,7 +119,7 @@ private fun PdfReferenceViewer(file: File) {
                                 val targetWidth = 1080
                                 val scale = targetWidth.toFloat() / page.width.coerceAtLeast(1).toFloat()
                                 val targetHeight = (page.height * scale).toInt().coerceAtLeast(1)
-                                val bmp = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                                val bmp = createBitmap(targetWidth, targetHeight)
                                 Canvas(bmp).drawColor(Color.WHITE)
                                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 pageBitmap = bmp
@@ -228,10 +231,17 @@ private fun ImageReferenceViewer(file: File) {
 private fun AudioReferenceViewer(file: File) {
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-            prepare()
-        }
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        ExoPlayer.Builder(context)
+            .setAudioAttributes(audioAttributes, true)
+            .build()
+            .apply {
+                setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                prepare()
+            }
     }
 
     var isPlaying by remember(player) { mutableStateOf(false) }

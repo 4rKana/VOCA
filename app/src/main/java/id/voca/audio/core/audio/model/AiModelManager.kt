@@ -6,11 +6,17 @@ import id.voca.audio.core.data.local.DownloadedModelDao
 import id.voca.audio.core.data.local.DownloadedModelEntity
 import id.voca.audio.core.data.local.ModelDownloadStatus
 import id.voca.audio.core.data.storage.AudioFileManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -18,6 +24,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 data class ManagedModelState(
     val spec: AiModelSpec,
@@ -28,7 +35,7 @@ data class ManagedModelState(
 )
 
 /**
- * Mengelola pengunduhan on-demand, verifikasi SHA-256, sinkronisasi disk, dan penghapusan
+ * Mengelola pengunduhan on-demand, pembatalan, verifikasi SHA-256, sinkronisasi disk, dan penghapusan
  * 5 model AI Denoiser di filesDir/models/ agar APK utama tetap ramping.
  */
 class AiModelManager(
@@ -36,8 +43,10 @@ class AiModelManager(
     private val modelDao: DownloadedModelDao,
     private val audioFileManager: AudioFileManager,
     private val deviceCapabilityChecker: DeviceCapabilityChecker,
+    private val scope: CoroutineScope,
 ) {
     private val activeProgress = MutableStateFlow<Map<DenoiserModel, Float>>(emptyMap())
+    private val activeJobs = ConcurrentHashMap<DenoiserModel, Job>()
 
     fun observeModels(): Flow<List<ManagedModelState>> =
         combine(modelDao.observeAll(), activeProgress) { dbRows, progressMap ->
@@ -68,6 +77,28 @@ class AiModelManager(
             spec = AiModelCatalog.specFor(model),
             device = readDeviceSpec(),
         )
+
+    fun startDownload(model: DenoiserModel) {
+        if (activeJobs[model]?.isActive == true) return
+        val job = scope.launch(Dispatchers.IO) {
+            downloadModel(model)
+        }
+        activeJobs[model] = job
+        job.invokeOnCompletion {
+            activeJobs.remove(model, job)
+        }
+    }
+
+    fun cancelDownload(model: DenoiserModel) {
+        activeJobs.remove(model)?.cancel()
+        scope.launch(Dispatchers.IO) {
+            val spec = AiModelCatalog.specFor(model)
+            val file = audioFileManager.resolveModelFile(spec.model.fileName)
+            File(file.parentFile, "${spec.model.fileName}.tmp").delete()
+            activeProgress.update { it - model }
+            markNotDownloaded(spec)
+        }
+    }
 
     suspend fun syncWithDisk() = withContext(Dispatchers.IO) {
         val currentProgress = activeProgress.value
@@ -161,6 +192,7 @@ class AiModelManager(
             connection.inputStream.use { input ->
                 FileOutputStream(tmpFile).use { output ->
                     while (true) {
+                        currentCoroutineContext().ensureActive()
                         val read = input.read(buffer)
                         if (read < 0) break
                         output.write(buffer, 0, read)
@@ -206,6 +238,10 @@ class AiModelManager(
                 ),
             )
             Result.success(targetFile)
+        } catch (ce: CancellationException) {
+            tmpFile.delete()
+            markNotDownloaded(spec)
+            throw ce
         } catch (t: Throwable) {
             tmpFile.delete()
             val reason = t.message ?: t.javaClass.simpleName
@@ -218,11 +254,33 @@ class AiModelManager(
     }
 
     suspend fun deleteModel(model: DenoiserModel): Boolean = withContext(Dispatchers.IO) {
+        activeJobs.remove(model)?.cancel()
         val spec = AiModelCatalog.specFor(model)
         val file = audioFileManager.resolveModelFile(spec.model.fileName)
-        val tmpFile = File(file.parentFile, "${spec.model.fileName}.tmp")
-        tmpFile.delete()
+        File(file.parentFile, "${spec.model.fileName}.tmp").delete()
         val deleted = !file.exists() || file.delete()
+        activeProgress.update { it - model }
+        markNotDownloaded(spec)
+        deleted
+    }
+
+    internal fun computeSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        file.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString(separator = "") { "%02x".format(Locale.US, it) }
+    }
+
+    private fun verifySha256(file: File, expectedSha256: String): Boolean =
+        computeSha256(file).equals(expectedSha256, ignoreCase = true)
+
+    private suspend fun markNotDownloaded(spec: AiModelSpec) {
         modelDao.upsert(
             DownloadedModelEntity(
                 modelId = spec.model.name,
@@ -235,7 +293,6 @@ class AiModelManager(
                 lastError = null,
             ),
         )
-        deleted
     }
 
     private suspend fun markFailed(spec: AiModelSpec, message: String) {
@@ -285,20 +342,6 @@ class AiModelManager(
             }
         }
         error("Terlalu banyak redirect saat mengunduh model")
-    }
-
-    private fun verifySha256(file: File, expectedSha256: String): Boolean {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        file.inputStream().use { input ->
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        val actual = digest.digest().joinToString(separator = "") { "%02x".format(Locale.US, it) }
-        return actual.equals(expectedSha256, ignoreCase = true)
     }
 
     companion object {

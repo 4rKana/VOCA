@@ -38,12 +38,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,27 +50,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import id.voca.audio.R
-import id.voca.audio.core.data.local.BuiltInPresets
-import id.voca.audio.core.data.local.MarkerSource
-import id.voca.audio.core.data.local.PracticePresetEntity
-import id.voca.audio.core.data.local.ProjectEntity
-import id.voca.audio.core.data.local.RecordingSessionEntity
 import id.voca.audio.core.data.local.ReferenceType
-import id.voca.audio.core.data.local.SessionMode
-import id.voca.audio.core.data.local.TimelineMarkerEntity
-import id.voca.audio.core.data.local.ValidatedMarkerType
 import id.voca.audio.di.AppContainer
-import id.voca.audio.domain.model.AnalysisStatus
-import id.voca.dsp.PracticeAudioAnalyzer
-import id.voca.dsp.WavCodec
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import id.voca.audio.ui.common.KeepScreenOn
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -87,21 +68,25 @@ fun PracticeSessionScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val captureState by container.recordingController.state.collectAsStateWithLifecycle()
+    val viewModel: PracticeSessionViewModel = viewModel(
+        key = "practice_session_$projectId",
+        factory = PracticeSessionViewModel.factory(projectId, container),
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val captureState by viewModel.recordingController.state.collectAsStateWithLifecycle()
 
-    var project by remember { mutableStateOf<ProjectEntity?>(null) }
-    var preset by remember { mutableStateOf<PracticePresetEntity?>(null) }
-    var scriptFontSizeSp by remember { mutableIntStateOf(16) }
-    var isTimerOnlyRunning by remember { mutableStateOf(false) }
-    var timerOnlyElapsedMs by remember { mutableLongStateOf(0L) }
-    var sessionStartMs by remember { mutableLongStateOf(0L) }
-    var isSavingAnalysis by remember { mutableStateOf(false) }
-    var statusNotice by remember { mutableStateOf<String?>(null) }
     var showBackConfirm by remember { mutableStateOf(false) }
-    val pendingSectionMarkers = remember { mutableStateListOf<Long>() }
-
     val shortRecordingNotice = stringResource(R.string.studio_short_recording_discarded)
+
+    KeepScreenOn(enabled = captureState.isRecording || uiState.isTimerOnlyRunning)
+
+    LaunchedEffect(uiState.completedSessionId) {
+        val completedId = uiState.completedSessionId
+        if (completedId != null) {
+            viewModel.consumeCompletedSession()
+            onSessionCompleted(completedId)
+        }
+    }
 
     var hasRecordPermission by remember {
         mutableStateOf(
@@ -131,26 +116,8 @@ fun PracticeSessionScreen(
         }
     }
 
-    LaunchedEffect(projectId) {
-        withContext(Dispatchers.IO) {
-            val loadedProject = container.projectRepository.getById(projectId)
-            project = loadedProject
-            preset = loadedProject?.presetId?.let { container.presetRepository.getById(it) }
-                ?: BuiltInPresets.createDefaults(System.currentTimeMillis()).first()
-        }
-    }
-
-    LaunchedEffect(isTimerOnlyRunning) {
-        if (isTimerOnlyRunning) {
-            while (isTimerOnlyRunning) {
-                delay(500L)
-                timerOnlyElapsedMs += 500L
-            }
-        }
-    }
-
-    val activeProject = project
-    val activePreset = preset
+    val activeProject = uiState.project
+    val activePreset = uiState.preset
     val recordEnabled = activePreset?.enableRecordWhilePractice ?: true
 
     BackHandler(enabled = captureState.isRecording) {
@@ -166,10 +133,7 @@ fun PracticeSessionScreen(
                 Button(
                     onClick = {
                         showBackConfirm = false
-                        scope.launch {
-                            container.recordingController.cancelAndDelete()
-                            onNavigateBack()
-                        }
+                        viewModel.cancelRecording(onNavigateBack)
                     },
                 ) {
                     Text(text = stringResource(R.string.studio_back_confirm_discard))
@@ -210,7 +174,7 @@ fun PracticeSessionScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            statusNotice?.let { notice ->
+            uiState.statusNotice?.let { notice ->
                 item {
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -222,10 +186,9 @@ fun PracticeSessionScreen(
                 }
             }
 
-            // Timer Card (colored by progress vs target)
             if (activePreset?.enableTimer == true && activeProject != null) {
                 item {
-                    val elapsedMs = if (recordEnabled) captureState.elapsedMs else timerOnlyElapsedMs
+                    val elapsedMs = if (recordEnabled) captureState.elapsedMs else uiState.timerOnlyElapsedMs
                     val targetMs = activeProject.targetDurationSec.toLong() * 1_000L
                     val ratio = if (targetMs > 0L) elapsedMs.toFloat() / targetMs.toFloat() else 0f
 
@@ -259,7 +222,6 @@ fun PracticeSessionScreen(
                 }
             }
 
-            // Recording or Timer-only Controls
             item {
                 ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -303,7 +265,7 @@ fun PracticeSessionScreen(
                                 ) {
                                     if (!captureState.isRecording) {
                                         Button(
-                                            enabled = !isSavingAnalysis && activeProject != null,
+                                            enabled = !uiState.isSavingAnalysis && activeProject != null,
                                             onClick = {
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                                     val notifGranted = ContextCompat.checkSelfPermission(
@@ -314,12 +276,7 @@ fun PracticeSessionScreen(
                                                         notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                                     }
                                                 }
-                                                pendingSectionMarkers.clear()
-                                                statusNotice = null
-                                                sessionStartMs = System.currentTimeMillis()
-                                                val rawName = container.audioFileManager.createNewRawRecordingFileName()
-                                                val targetFile = container.audioFileManager.resolveRecordingFile(rawName)
-                                                container.recordingController.start(targetFile)
+                                                viewModel.startRecording()
                                             },
                                         ) {
                                             Icon(
@@ -333,15 +290,7 @@ fun PracticeSessionScreen(
                                             )
                                         }
                                     } else {
-                                        OutlinedButton(
-                                            onClick = {
-                                                if (captureState.isPaused) {
-                                                    container.recordingController.resume()
-                                                } else {
-                                                    container.recordingController.pause()
-                                                }
-                                            },
-                                        ) {
+                                        OutlinedButton(onClick = viewModel::togglePauseResume) {
                                             Text(
                                                 text = stringResource(
                                                     if (captureState.isPaused) {
@@ -353,11 +302,7 @@ fun PracticeSessionScreen(
                                             )
                                         }
 
-                                        OutlinedButton(
-                                            onClick = {
-                                                pendingSectionMarkers.add(captureState.elapsedMs)
-                                            },
-                                        ) {
+                                        OutlinedButton(onClick = viewModel::markSection) {
                                             Icon(
                                                 painter = painterResource(R.drawable.ic_bookmark),
                                                 contentDescription = null,
@@ -370,101 +315,17 @@ fun PracticeSessionScreen(
                                         }
 
                                         Button(
-                                            enabled = !isSavingAnalysis,
-                                            onClick = {
-                                                val proj = activeProject ?: return@Button
-                                                scope.launch {
-                                                    isSavingAnalysis = true
-                                                    val result = container.recordingController.stop()
-                                                    if (result == null || result.durationMs < 1_000L) {
-                                                        result?.file?.delete()
-                                                        statusNotice = shortRecordingNotice
-                                                        isSavingAnalysis = false
-                                                        return@launch
-                                                    }
-
-                                                    val analysis = withContext(Dispatchers.Default) {
-                                                        runCatching {
-                                                            val wav = WavCodec.readMono16Bit(result.file)
-                                                            PracticeAudioAnalyzer.analyze(wav.samples, wav.sampleRate)
-                                                        }.getOrNull()
-                                                    }
-
-                                                    val endedAt = System.currentTimeMillis()
-                                                    val stamp = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
-                                                        .format(Date(endedAt))
-
-                                                    val sessionEntity = RecordingSessionEntity(
-                                                        projectId = proj.id,
-                                                        mode = SessionMode.PRACTICE.name,
-                                                        title = "${proj.title} ($stamp)",
-                                                        rawAudioFileName = result.file.name,
-                                                        studioAudioFileName = null,
-                                                        sampleRateHz = result.sampleRateHz,
-                                                        channelCount = 1,
-                                                        recordedAudioDurationMs = result.durationMs,
-                                                        activeSpeakingDurationMs = analysis?.activeSpeakingDurationMs,
-                                                        pauseRatio = analysis?.pauseRatio,
-                                                        targetDurationSecSnapshot = proj.targetDurationSec,
-                                                        waveformPeaksCsv = analysis?.let {
-                                                            PracticeAudioAnalyzer.peaksToCsv(it.waveformPeaks)
-                                                        },
-                                                        analysisStatus = if (analysis != null) {
-                                                            AnalysisStatus.COMPLETED.name
-                                                        } else {
-                                                            AnalysisStatus.FAILED.name
-                                                        },
-                                                        startedAt = sessionStartMs.takeIf { it > 0L }
-                                                            ?: (endedAt - result.durationMs),
-                                                        endedAt = endedAt,
-                                                    )
-
-                                                    val savedSessionId = withContext(Dispatchers.IO) {
-                                                        val id = container.sessionRepository.insertSession(sessionEntity)
-                                                        val systemPauseMarkers = analysis?.longPauses.orEmpty().map { pause ->
-                                                            TimelineMarkerEntity(
-                                                                sessionId = id,
-                                                                timestampMs = pause.timestampMs,
-                                                                durationMs = pause.durationMs,
-                                                                type = ValidatedMarkerType.LONG_PAUSE.name,
-                                                                source = MarkerSource.SYSTEM.name,
-                                                                label = String.format(
-                                                                    Locale.US,
-                                                                    "Jeda panjang (%.1f dtk)",
-                                                                    pause.durationMs / 1000.0,
-                                                                ),
-                                                            )
-                                                        }
-                                                        val sectionMarkers = pendingSectionMarkers.mapIndexed { idx, ts ->
-                                                            TimelineMarkerEntity(
-                                                                sessionId = id,
-                                                                timestampMs = ts,
-                                                                durationMs = 0L,
-                                                                type = ValidatedMarkerType.SECTION_MARKER.name,
-                                                                source = MarkerSource.USER.name,
-                                                                label = "Bagian ${idx + 1}",
-                                                            )
-                                                        }
-                                                        container.sessionRepository.replaceSystemMarkers(id, systemPauseMarkers)
-                                                        for (marker in sectionMarkers) {
-                                                            container.sessionRepository.addMarker(marker)
-                                                        }
-                                                        id
-                                                    }
-
-                                                    isSavingAnalysis = false
-                                                    onSessionCompleted(savedSessionId)
-                                                }
-                                            },
+                                            enabled = !uiState.isSavingAnalysis,
+                                            onClick = { viewModel.stopAndAnalyze(shortRecordingNotice) },
                                         ) {
                                             Text(text = stringResource(R.string.session_finish_analyze))
                                         }
                                     }
                                 }
 
-                                if (pendingSectionMarkers.isNotEmpty()) {
+                                if (uiState.pendingSectionMarkers.isNotEmpty()) {
                                     Text(
-                                        text = "Bagian ditandai: ${pendingSectionMarkers.size}",
+                                        text = "Bagian ditandai: ${uiState.pendingSectionMarkers.size}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -472,11 +333,9 @@ fun PracticeSessionScreen(
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { isTimerOnlyRunning = !isTimerOnlyRunning },
-                                ) {
+                                Button(onClick = viewModel::toggleTimerOnly) {
                                     Text(
-                                        text = if (isTimerOnlyRunning) {
+                                        text = if (uiState.isTimerOnlyRunning) {
                                             stringResource(R.string.studio_action_pause)
                                         } else {
                                             stringResource(R.string.studio_action_resume)
@@ -489,14 +348,13 @@ fun PracticeSessionScreen(
                             }
                         }
 
-                        if (isSavingAnalysis) {
+                        if (uiState.isSavingAnalysis) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
             }
 
-            // Reference Module
             if (activePreset?.enableReference == true && activeProject != null) {
                 val refType = runCatching { ReferenceType.valueOf(activeProject.referenceType) }
                     .getOrDefault(ReferenceType.NONE)
@@ -514,7 +372,6 @@ fun PracticeSessionScreen(
                 }
             }
 
-            // Text / Script / Lyrics Module
             if (activePreset?.enableText == true && activeProject != null && activeProject.scriptText.isNotBlank()) {
                 item {
                     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
@@ -532,22 +389,18 @@ fun PracticeSessionScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = { scriptFontSizeSp = (scriptFontSizeSp - 2).coerceAtLeast(14) },
-                                    ) {
+                                    OutlinedButton(onClick = viewModel::decreaseFontSize) {
                                         Text(text = stringResource(R.string.session_text_smaller))
                                     }
-                                    OutlinedButton(
-                                        onClick = { scriptFontSizeSp = (scriptFontSizeSp + 2).coerceAtMost(26) },
-                                    ) {
+                                    OutlinedButton(onClick = viewModel::increaseFontSize) {
                                         Text(text = stringResource(R.string.session_text_larger))
                                     }
                                 }
                             }
                             Text(
                                 text = activeProject.scriptText,
-                                fontSize = scriptFontSizeSp.sp,
-                                lineHeight = (scriptFontSizeSp + 8).sp,
+                                fontSize = uiState.scriptFontSizeSp.sp,
+                                lineHeight = (uiState.scriptFontSizeSp + 8).sp,
                             )
                         }
                     }

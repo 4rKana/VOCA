@@ -22,12 +22,8 @@ val VocaOnSecondaryDark = Color(0xFF253424)
 val VocaSecondaryContainerDark = Color(0xFF3B4B39)
 val VocaOnSecondaryContainerDark = Color(0xFFD5E8D0)
 
-// Warna semantik marker anomali & catatan pada waveform Review
+// Warna semantik marker tervalidasi pada waveform Review
 object VocaMarkerColors {
-    val FillerAcousticCandidate = Color(0xFFF59E0B)
-    val FillerLexicalCandidate = Color(0xFFEA580C)
     val LongPause = Color(0xFF4F46E5)
-    val ProsodyCandidate = Color(0xFF64748B)
-    val PaceWarning = Color(0xFFDC2626)
     val UserNote = Color(0xFF16A34A)
 }

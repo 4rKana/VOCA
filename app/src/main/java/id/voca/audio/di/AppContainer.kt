@@ -53,6 +53,7 @@ class AppContainer(context: Context) {
             modelDao = database.downloadedModelDao(),
             audioFileManager = audioFileManager,
             deviceCapabilityChecker = deviceCapabilityChecker,
+            scope = applicationScope,
         )
     }
 
@@ -76,6 +77,9 @@ class AppContainer(context: Context) {
         applicationScope.launch(Dispatchers.IO) {
             presetRepository.ensureBuiltInPresetsSeeded()
             modelManager.syncWithDisk()
+            sessionRepository.cleanupOrphanRecordingFiles(
+                activeRecordingFileName = recordingController.state.value.activeFile?.name,
+            )
         }
     }
 }

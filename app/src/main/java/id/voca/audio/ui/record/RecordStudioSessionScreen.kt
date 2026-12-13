@@ -39,13 +39,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,27 +52,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import id.voca.audio.R
 import id.voca.audio.core.audio.AbSource
-import id.voca.audio.core.audio.DenoiseOptions
 import id.voca.audio.core.audio.DenoiserBackend
-import id.voca.audio.core.audio.DenoiserModel
-import id.voca.audio.core.audio.ProcessingReport
-import id.voca.audio.core.audio.SyncedAbAudioPlayer
 import id.voca.audio.core.data.local.ModelDownloadStatus
-import id.voca.audio.core.data.local.RecordingSessionEntity
-import id.voca.audio.core.data.local.SessionMode
 import id.voca.audio.di.AppContainer
-import id.voca.audio.domain.model.AnalysisStatus
-import id.voca.dsp.PracticeAudioAnalyzer
+import id.voca.audio.ui.common.KeepScreenOn
 import id.voca.dsp.StudioPreset
-import id.voca.dsp.WavCodec
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -89,35 +73,27 @@ fun RecordStudioSessionScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val viewModel: RecordStudioSessionViewModel = viewModel(
+        key = "record_studio_$sessionId",
+        factory = RecordStudioSessionViewModel.factory(sessionId, container),
+    )
 
-    val captureState by container.recordingController.state.collectAsStateWithLifecycle()
-    val modelStates by container.modelManager.observeModels().collectAsStateWithLifecycle(initialValue = emptyList())
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val captureState by viewModel.recordingController.state.collectAsStateWithLifecycle()
+    val modelStates by viewModel.modelsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val readyModels = remember(modelStates) {
         modelStates.filter { it.status == ModelDownloadStatus.READY }.map { it.spec.model }
     }
+    val abState by viewModel.abPlayer.state.collectAsStateWithLifecycle()
 
-    val abPlayer = remember(scope) { SyncedAbAudioPlayer(scope) }
-    val abState by abPlayer.state.collectAsStateWithLifecycle()
-    DisposableEffect(Unit) {
-        onDispose { abPlayer.release() }
-    }
-
-    var activeSession by remember { mutableStateOf<RecordingSessionEntity?>(null) }
-    var rawFile by remember { mutableStateOf<File?>(null) }
-    var studioFile by remember { mutableStateOf<File?>(null) }
-    var selectedModel by remember { mutableStateOf<DenoiserModel?>(null) }
-    var attenuationLimitDb by remember { mutableFloatStateOf(30f) }
-    var wetMix by remember { mutableFloatStateOf(1.0f) }
-    var selectedPreset by remember { mutableStateOf(StudioPreset.NATURAL_CLEAN) }
-    var autoPostAiExpander by remember { mutableStateOf(true) }
-
-    var isProcessing by remember { mutableStateOf(false) }
-    var processingReport by remember { mutableStateOf<ProcessingReport?>(null) }
-    var statusNotice by remember { mutableStateOf<String?>(null) }
     var showBackConfirmDialog by remember { mutableStateOf(false) }
-    var recordingStartMs by remember { mutableStateOf(0L) }
     val shortRecordingNotice = stringResource(R.string.studio_short_recording_discarded)
+
+    KeepScreenOn(enabled = captureState.isRecording || uiState.isProcessing)
+
+    LaunchedEffect(readyModels) {
+        viewModel.syncReadyModels(readyModels)
+    }
 
     var hasRecordPermission by remember {
         mutableStateOf(
@@ -130,9 +106,7 @@ fun RecordStudioSessionScreen(
 
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-    ) { _ ->
-        // Penolakan izin notifikasi tidak menghalangi perekaman lokal.
-    }
+    ) { _ -> }
 
     val recordPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -152,68 +126,13 @@ fun RecordStudioSessionScreen(
     val exportWavLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("audio/wav"),
     ) { uri ->
-        val source = studioFile ?: rawFile
-        if (uri != null && source != null && source.exists()) {
-            scope.launch {
-                runCatching { container.audioExporter.exportWav(source, uri) }
-                    .onSuccess { statusNotice = "Export WAV berhasil disimpan." }
-                    .onFailure { statusNotice = "Gagal export WAV: ${it.message}" }
-            }
-        }
+        if (uri != null) viewModel.exportWav(uri)
     }
 
     val exportM4aLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("audio/mp4"),
     ) { uri ->
-        val source = studioFile ?: rawFile
-        if (uri != null && source != null && source.exists()) {
-            scope.launch {
-                statusNotice = "Mengonversi ke M4A…"
-                runCatching { container.audioExporter.exportM4a(source, uri) }
-                    .onSuccess { statusNotice = "Export M4A berhasil disimpan." }
-                    .onFailure { statusNotice = "Gagal export M4A: ${it.message}" }
-            }
-        }
-    }
-
-    LaunchedEffect(sessionId) {
-        if (sessionId > 0L) {
-            val loaded = withContext(Dispatchers.IO) { container.sessionRepository.getById(sessionId) }
-            if (loaded != null) {
-                activeSession = loaded
-                val loadedRaw = container.audioFileManager.resolveRecordingFile(loaded.rawAudioFileName)
-                rawFile = loadedRaw.takeIf { it.exists() }
-                val loadedStudio = loaded.studioAudioFileName?.let {
-                    container.audioFileManager.resolveRecordingFile(it)
-                }?.takeIf { it.exists() }
-                studioFile = loadedStudio
-
-                loaded.appliedDenoiserModelId?.let { id ->
-                    selectedModel = runCatching { DenoiserModel.valueOf(id) }.getOrNull()
-                }
-                loaded.appliedDspPreset?.let { presetName ->
-                    selectedPreset = runCatching { StudioPreset.valueOf(presetName) }
-                        .getOrDefault(StudioPreset.NATURAL_CLEAN)
-                }
-
-                if (loadedRaw.exists() && loadedStudio != null) {
-                    withContext(Dispatchers.IO) {
-                        runCatching { abPlayer.load(loadedRaw, loadedStudio) }
-                    }
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(readyModels) {
-        if (selectedModel == null && readyModels.isNotEmpty() && activeSession?.appliedDenoiserModelId == null) {
-            selectedModel = when {
-                DenoiserModel.DPDFNET2_48K in readyModels -> DenoiserModel.DPDFNET2_48K
-                else -> readyModels.first()
-            }
-        } else if (selectedModel != null && selectedModel !in readyModels) {
-            selectedModel = null
-        }
+        if (uri != null) viewModel.exportM4a(uri)
     }
 
     BackHandler(enabled = captureState.isRecording) {
@@ -229,10 +148,7 @@ fun RecordStudioSessionScreen(
                 Button(
                     onClick = {
                         showBackConfirmDialog = false
-                        scope.launch {
-                            container.recordingController.cancelAndDelete()
-                            onNavigateBack()
-                        }
+                        viewModel.cancelRecording(onNavigateBack)
                     },
                 ) {
                     Text(text = stringResource(R.string.studio_back_confirm_discard))
@@ -251,7 +167,7 @@ fun RecordStudioSessionScreen(
             windowInsets = WindowInsets(0),
             title = {
                 Text(
-                    text = activeSession?.title ?: stringResource(R.string.studio_title),
+                    text = uiState.activeSession?.title ?: stringResource(R.string.studio_title),
                 )
             },
             navigationIcon = {
@@ -318,7 +234,7 @@ fun RecordStudioSessionScreen(
                 }
             }
 
-            statusNotice?.let { notice ->
+            uiState.statusNotice?.let { notice ->
                 item {
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -344,7 +260,7 @@ fun RecordStudioSessionScreen(
 
                         val displayedMs = when {
                             captureState.isRecording -> captureState.elapsedMs
-                            activeSession != null -> activeSession!!.recordedAudioDurationMs
+                            uiState.activeSession != null -> uiState.activeSession!!.recordedAudioDurationMs
                             else -> 0L
                         }
                         Text(
@@ -376,7 +292,7 @@ fun RecordStudioSessionScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!captureState.isRecording) {
                                 Button(
-                                    enabled = hasRecordPermission && !isProcessing,
+                                    enabled = hasRecordPermission && !uiState.isProcessing,
                                     onClick = {
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                             val notifGranted = ContextCompat.checkSelfPermission(
@@ -387,14 +303,7 @@ fun RecordStudioSessionScreen(
                                                 notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                             }
                                         }
-                                        abPlayer.stop()
-                                        studioFile = null
-                                        processingReport = null
-                                        statusNotice = null
-                                        recordingStartMs = System.currentTimeMillis()
-                                        val fileName = container.audioFileManager.createNewRawRecordingFileName()
-                                        val target = container.audioFileManager.resolveRecordingFile(fileName)
-                                        container.recordingController.start(target)
+                                        viewModel.startRecording()
                                     },
                                 ) {
                                     Icon(
@@ -408,15 +317,7 @@ fun RecordStudioSessionScreen(
                                     )
                                 }
                             } else {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (captureState.isPaused) {
-                                            container.recordingController.resume()
-                                        } else {
-                                            container.recordingController.pause()
-                                        }
-                                    },
-                                ) {
+                                OutlinedButton(onClick = viewModel::togglePauseResume) {
                                     Icon(
                                         painter = painterResource(
                                             if (captureState.isPaused) R.drawable.ic_play else R.drawable.ic_pause,
@@ -437,55 +338,7 @@ fun RecordStudioSessionScreen(
                                 }
 
                                 Button(
-                                    onClick = {
-                                        scope.launch {
-                                            val result = container.recordingController.stop()
-                                            if (result == null || result.durationMs < 1_000L) {
-                                                result?.file?.delete()
-                                                statusNotice = shortRecordingNotice
-                                                return@launch
-                                            }
-
-                                            val endedAt = System.currentTimeMillis()
-                                            val stamp = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
-                                                .format(Date(endedAt))
-
-                                            val analysis = withContext(Dispatchers.Default) {
-                                                runCatching {
-                                                    val wav = WavCodec.readMono16Bit(result.file)
-                                                    PracticeAudioAnalyzer.analyze(wav.samples, wav.sampleRate)
-                                                }.getOrNull()
-                                            }
-
-                                            val entity = RecordingSessionEntity(
-                                                projectId = null,
-                                                mode = SessionMode.STUDIO_RECORD.name,
-                                                title = "Rekaman Studio $stamp",
-                                                rawAudioFileName = result.file.name,
-                                                studioAudioFileName = null,
-                                                sampleRateHz = result.sampleRateHz,
-                                                channelCount = 1,
-                                                recordedAudioDurationMs = result.durationMs,
-                                                activeSpeakingDurationMs = analysis?.activeSpeakingDurationMs,
-                                                pauseRatio = analysis?.pauseRatio,
-                                                waveformPeaksCsv = analysis?.let {
-                                                    PracticeAudioAnalyzer.peaksToCsv(it.waveformPeaks)
-                                                },
-                                                analysisStatus = if (analysis != null) {
-                                                    AnalysisStatus.COMPLETED.name
-                                                } else {
-                                                    AnalysisStatus.FAILED.name
-                                                },
-                                                startedAt = recordingStartMs.takeIf { it > 0L } ?: (endedAt - result.durationMs),
-                                                endedAt = endedAt,
-                                            )
-                                            val insertedId = container.sessionRepository.insertSession(entity)
-                                            activeSession = entity.copy(id = insertedId)
-                                            rawFile = result.file
-                                            studioFile = null
-                                            statusNotice = "Rekaman 48 kHz disimpan. Pilih AI Denoiser & proses Studio."
-                                        }
-                                    },
+                                    onClick = { viewModel.stopAndSaveRecording(shortRecordingNotice) },
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_stop),
@@ -520,31 +373,31 @@ fun RecordStudioSessionScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             FilterChip(
-                                selected = selectedModel == null,
-                                onClick = { selectedModel = null },
+                                selected = uiState.selectedModel == null,
+                                onClick = { viewModel.selectModel(null) },
                                 label = { Text(stringResource(R.string.studio_denoiser_none)) },
                             )
                             readyModels.forEach { model ->
                                 FilterChip(
-                                    selected = selectedModel == model,
-                                    onClick = { selectedModel = model },
+                                    selected = uiState.selectedModel == model,
+                                    onClick = { viewModel.selectModel(model) },
                                     label = { Text(model.displayName) },
                                 )
                             }
                         }
 
-                        selectedModel?.let { activeModel ->
+                        uiState.selectedModel?.let { activeModel ->
                             if (activeModel.backend == DenoiserBackend.SHERPA_DPDFNET) {
                                 Text(
                                     text = stringResource(
                                         R.string.studio_atten_limit_fmt,
-                                        attenuationLimitDb.roundToInt(),
+                                        uiState.attenuationLimitDb.roundToInt(),
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                                 Slider(
-                                    value = attenuationLimitDb,
-                                    onValueChange = { attenuationLimitDb = it },
+                                    value = uiState.attenuationLimitDb,
+                                    onValueChange = viewModel::updateAttenuationLimit,
                                     valueRange = 0f..40f,
                                 )
                             }
@@ -552,13 +405,13 @@ fun RecordStudioSessionScreen(
                             Text(
                                 text = stringResource(
                                     R.string.studio_wet_mix_fmt,
-                                    (wetMix * 100f).roundToInt(),
+                                    (uiState.wetMix * 100f).roundToInt(),
                                 ),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                             Slider(
-                                value = wetMix,
-                                onValueChange = { wetMix = it },
+                                value = uiState.wetMix,
+                                onValueChange = viewModel::updateWetMix,
                                 valueRange = 0f..1f,
                             )
                         }
@@ -588,8 +441,8 @@ fun RecordStudioSessionScreen(
                         ) {
                             StudioPreset.entries.forEach { preset ->
                                 FilterChip(
-                                    selected = selectedPreset == preset,
-                                    onClick = { selectedPreset = preset },
+                                    selected = uiState.selectedPreset == preset,
+                                    onClick = { viewModel.selectPreset(preset) },
                                     label = { Text(preset.displayName) },
                                 )
                             }
@@ -605,76 +458,31 @@ fun RecordStudioSessionScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Switch(
-                                checked = autoPostAiExpander,
-                                onCheckedChange = { autoPostAiExpander = it },
+                                checked = uiState.autoPostAiExpander,
+                                onCheckedChange = viewModel::setAutoPostAiExpander,
                             )
                         }
 
-                        val currentRaw = rawFile
+                        val currentRaw = uiState.rawFile
                         Button(
-                            enabled = currentRaw != null && currentRaw.exists() && !captureState.isRecording && !isProcessing,
-                            onClick = {
-                                val targetRaw = rawFile ?: return@Button
-                                scope.launch {
-                                    isProcessing = true
-                                    statusNotice = null
-                                    abPlayer.stop()
-                                    runCatching {
-                                        val denoiseOpts = selectedModel?.let {
-                                            DenoiseOptions(
-                                                model = it,
-                                                attenuationLimitDb = attenuationLimitDb,
-                                                wetMix = wetMix,
-                                            )
-                                        }
-                                        val report = container.studioPipeline.processRecording(
-                                            rawWavFile = targetRaw,
-                                            preset = selectedPreset,
-                                            dspConfig = selectedPreset.toDspConfig(),
-                                            denoiseOptions = denoiseOpts,
-                                            autoPostAiExpander = autoPostAiExpander,
-                                        )
-                                        withContext(Dispatchers.IO) {
-                                            abPlayer.load(targetRaw, report.studioFile)
-                                        }
-                                        activeSession?.let { current ->
-                                            val updated = current.copy(
-                                                studioAudioFileName = report.studioFile.name,
-                                                appliedDenoiserModelId = if (report.aiDenoiserUsed) {
-                                                    selectedModel?.name
-                                                } else {
-                                                    null
-                                                },
-                                                appliedDspPreset = selectedPreset.name,
-                                                outputLufs = report.outputLufs,
-                                                peakAfterLimitDb = report.peakAfterLimitDb,
-                                            )
-                                            container.sessionRepository.updateSession(updated)
-                                            activeSession = updated
-                                        }
-                                        report
-                                    }.onSuccess { report ->
-                                        studioFile = report.studioFile
-                                        processingReport = report
-                                    }.onFailure { err ->
-                                        statusNotice = "Gagal memproses studio: ${err.message}"
-                                    }
-                                    isProcessing = false
-                                }
-                            },
+                            enabled = currentRaw != null &&
+                                currentRaw.exists() &&
+                                !captureState.isRecording &&
+                                !uiState.isProcessing,
+                            onClick = viewModel::processStudioAudio,
                         ) {
                             Text(
                                 text = stringResource(
-                                    if (isProcessing) R.string.studio_processing else R.string.studio_process_cta,
+                                    if (uiState.isProcessing) R.string.studio_processing else R.string.studio_process_cta,
                                 ),
                             )
                         }
 
-                        if (isProcessing) {
+                        if (uiState.isProcessing) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
 
-                        processingReport?.let { report ->
+                        uiState.processingReport?.let { report ->
                             HorizontalDivider()
                             Text(
                                 text = report.aiStatusMessage,
@@ -684,11 +492,11 @@ fun RecordStudioSessionScreen(
                             Text(
                                 text = String.format(
                                     Locale.US,
-                                    "Noise Floor: %.1f -> %.1f dBFS · Output: %.1f LUFS · Peak: %.2f dBFS · Total: %d ms",
-                                    report.rawNoiseFloorDb,
-                                    report.postAiNoiseFloorDb,
-                                    report.outputLufs,
-                                    report.peakAfterLimitDb,
+                                    "Noise Floor: %s -> %s dBFS · Output: %s LUFS · Peak: %s dBFS · Total: %d ms",
+                                    formatDb(report.rawNoiseFloorDb, "%.1f"),
+                                    formatDb(report.postAiNoiseFloorDb, "%.1f"),
+                                    formatDb(report.outputLufs, "%.1f"),
+                                    formatDb(report.peakAfterLimitDb, "%.2f"),
                                     report.totalMs,
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
@@ -715,13 +523,13 @@ fun RecordStudioSessionScreen(
                             FilterChip(
                                 selected = abState.activeSource == AbSource.ORIGINAL,
                                 enabled = abState.isLoaded,
-                                onClick = { abPlayer.selectSource(AbSource.ORIGINAL) },
+                                onClick = { viewModel.abPlayer.selectSource(AbSource.ORIGINAL) },
                                 label = { Text(stringResource(R.string.studio_ab_original)) },
                             )
                             FilterChip(
                                 selected = abState.activeSource == AbSource.STUDIO,
                                 enabled = abState.isLoaded,
-                                onClick = { abPlayer.selectSource(AbSource.STUDIO) },
+                                onClick = { viewModel.abPlayer.selectSource(AbSource.STUDIO) },
                                 label = { Text(stringResource(R.string.studio_ab_studio)) },
                             )
                         }
@@ -729,7 +537,7 @@ fun RecordStudioSessionScreen(
                         Slider(
                             value = abState.positionMs.toFloat(),
                             enabled = abState.isLoaded && abState.durationMs > 0L,
-                            onValueChange = { abPlayer.seekToMs(it.toLong()) },
+                            onValueChange = { viewModel.abPlayer.seekToMs(it.toLong()) },
                             valueRange = 0f..(abState.durationMs.coerceAtLeast(1L)).toFloat(),
                         )
 
@@ -742,7 +550,11 @@ fun RecordStudioSessionScreen(
                             Button(
                                 enabled = abState.isLoaded,
                                 onClick = {
-                                    if (abState.isPlaying) abPlayer.pause() else abPlayer.play()
+                                    if (abState.isPlaying) {
+                                        viewModel.abPlayer.pause()
+                                    } else {
+                                        viewModel.abPlayer.play()
+                                    }
                                 },
                             ) {
                                 Icon(
@@ -759,7 +571,7 @@ fun RecordStudioSessionScreen(
                             }
                             OutlinedButton(
                                 enabled = abState.isLoaded,
-                                onClick = { abPlayer.stop() },
+                                onClick = { viewModel.abPlayer.stop() },
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_stop),
@@ -775,8 +587,8 @@ fun RecordStudioSessionScreen(
 
                         HorizontalDivider()
 
-                        val canExport = (studioFile?.exists() == true) || (rawFile?.exists() == true)
-                        val baseName = (activeSession?.title ?: "voca_studio")
+                        val canExport = (uiState.studioFile?.exists() == true) || (uiState.rawFile?.exists() == true)
+                        val baseName = (uiState.activeSession?.title ?: "voca_studio")
                             .lowercase(Locale.US)
                             .replace(Regex("[^a-z0-9]+"), "_")
                             .trim('_')
@@ -784,7 +596,7 @@ fun RecordStudioSessionScreen(
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                enabled = canExport && !isProcessing,
+                                enabled = canExport && !uiState.isProcessing,
                                 onClick = { exportWavLauncher.launch("$baseName.wav") },
                             ) {
                                 Icon(
@@ -798,7 +610,7 @@ fun RecordStudioSessionScreen(
                                 )
                             }
                             Button(
-                                enabled = canExport && !isProcessing,
+                                enabled = canExport && !uiState.isProcessing,
                                 onClick = { exportM4aLauncher.launch("$baseName.m4a") },
                             ) {
                                 Icon(
@@ -817,6 +629,11 @@ fun RecordStudioSessionScreen(
             }
         }
     }
+}
+
+private fun formatDb(value: Double, pattern: String): String {
+    if (!value.isFinite()) return "-∞"
+    return String.format(Locale.US, pattern, value)
 }
 
 private fun formatDurationMs(ms: Long): String {

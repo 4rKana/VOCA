@@ -1,9 +1,5 @@
 package id.voca.audio.ui.practice
 
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
-import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +33,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,13 +41,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import id.voca.audio.R
-import id.voca.audio.core.data.local.ProjectEntity
 import id.voca.audio.core.data.local.ReferenceType
 import id.voca.audio.di.AppContainer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -63,47 +55,16 @@ fun ProjectEditorScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val presets by container.presetRepository.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
-
-    var existingProject by remember { mutableStateOf<ProjectEntity?>(null) }
-    var selectedPresetId by remember { mutableStateOf<Long?>(null) }
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var targetMinutesText by remember { mutableStateOf("5") }
-    var targetSecondsText by remember { mutableStateOf("0") }
-    var scriptText by remember { mutableStateOf("") }
-    var referenceType by remember { mutableStateOf(ReferenceType.NONE) }
-    var referenceFileName by remember { mutableStateOf<String?>(null) }
-    var referenceDisplayName by remember { mutableStateOf<String?>(null) }
-    var statusNotice by remember { mutableStateOf<String?>(null) }
+    val viewModel: ProjectEditorViewModel = viewModel(
+        key = "project_editor_$projectId",
+        factory = ProjectEditorViewModel.factory(projectId, container),
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showDeleteDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(projectId) {
-        if (projectId > 0L) {
-            val loaded = withContext(Dispatchers.IO) { container.projectRepository.getById(projectId) }
-            if (loaded != null) {
-                existingProject = loaded
-                selectedPresetId = loaded.presetId
-                title = loaded.title
-                description = loaded.description
-                targetMinutesText = (loaded.targetDurationSec / 60).toString()
-                targetSecondsText = (loaded.targetDurationSec % 60).toString()
-                scriptText = loaded.scriptText
-                referenceType = runCatching { ReferenceType.valueOf(loaded.referenceType) }
-                    .getOrDefault(ReferenceType.NONE)
-                referenceFileName = loaded.referenceFileName
-                referenceDisplayName = loaded.referenceDisplayName
-            }
-        }
-    }
-
-    LaunchedEffect(presets) {
-        if (projectId == 0L && selectedPresetId == null && presets.isNotEmpty()) {
-            val first = presets.first()
-            selectedPresetId = first.id
-            targetMinutesText = (first.defaultTargetDurationSec / 60).toString()
-            targetSecondsText = (first.defaultTargetDurationSec % 60).toString()
+    LaunchedEffect(uiState.isCompleted) {
+        if (uiState.isCompleted) {
+            onNavigateBack()
         }
     }
 
@@ -111,28 +72,7 @@ fun ProjectEditorScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            scope.launch {
-                val resolved = resolveReferenceMetadata(context, uri)
-                if (resolved == null) {
-                    statusNotice = "Tipe file referensi tidak didukung. Gunakan PDF, Gambar, atau Audio."
-                    return@launch
-                }
-                val (type, ext, displayName) = resolved
-                runCatching {
-                    container.audioFileManager.importReferenceUri(context, uri, ext)
-                }.onSuccess { importedFile ->
-                    val oldFileName = referenceFileName
-                    if (oldFileName != null && oldFileName != existingProject?.referenceFileName) {
-                        container.audioFileManager.deleteReferenceFileSafely(oldFileName)
-                    }
-                    referenceType = type
-                    referenceFileName = importedFile.name
-                    referenceDisplayName = displayName
-                    statusNotice = "Referensi tersimpan lokal: $displayName"
-                }.onFailure { err ->
-                    statusNotice = "Gagal menyalin referensi: ${err.message}"
-                }
-            }
+            viewModel.importReference(context, uri)
         }
     }
 
@@ -145,10 +85,7 @@ fun ProjectEditorScreen(
                 Button(
                     onClick = {
                         showDeleteDialog = false
-                        scope.launch {
-                            container.projectRepository.deleteProjectWithReference(projectId)
-                            onNavigateBack()
-                        }
+                        viewModel.deleteProject()
                     },
                 ) {
                     Text(text = stringResource(R.string.history_delete_confirm))
@@ -187,7 +124,7 @@ fun ProjectEditorScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            statusNotice?.let { msg ->
+            uiState.statusNotice?.let { msg ->
                 item {
                     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -208,16 +145,10 @@ fun ProjectEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    presets.forEach { preset ->
+                    uiState.presets.forEach { preset ->
                         FilterChip(
-                            selected = selectedPresetId == preset.id,
-                            onClick = {
-                                selectedPresetId = preset.id
-                                if (projectId == 0L) {
-                                    targetMinutesText = (preset.defaultTargetDurationSec / 60).toString()
-                                    targetSecondsText = (preset.defaultTargetDurationSec % 60).toString()
-                                }
-                            },
+                            selected = uiState.selectedPresetId == preset.id,
+                            onClick = { viewModel.selectPreset(preset) },
                             label = { Text(preset.name) },
                         )
                     }
@@ -226,8 +157,8 @@ fun ProjectEditorScreen(
 
             item {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
+                    value = uiState.title,
+                    onValueChange = viewModel::updateTitle,
                     label = { Text(stringResource(R.string.project_title_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -236,8 +167,8 @@ fun ProjectEditorScreen(
 
             item {
                 OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
+                    value = uiState.description,
+                    onValueChange = viewModel::updateDescription,
                     label = { Text(stringResource(R.string.project_desc_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -250,16 +181,16 @@ fun ProjectEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedTextField(
-                        value = targetMinutesText,
-                        onValueChange = { targetMinutesText = it.filter { ch -> ch.isDigit() } },
+                        value = uiState.targetMinutesText,
+                        onValueChange = viewModel::updateTargetMinutes,
                         label = { Text(stringResource(R.string.project_target_min_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
-                        value = targetSecondsText,
-                        onValueChange = { targetSecondsText = it.filter { ch -> ch.isDigit() } },
+                        value = uiState.targetSecondsText,
+                        onValueChange = viewModel::updateTargetSeconds,
                         label = { Text(stringResource(R.string.project_target_sec_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
@@ -270,8 +201,8 @@ fun ProjectEditorScreen(
 
             item {
                 OutlinedTextField(
-                    value = scriptText,
-                    onValueChange = { scriptText = it },
+                    value = uiState.scriptText,
+                    onValueChange = viewModel::updateScriptText,
                     label = { Text(stringResource(R.string.project_script_label)) },
                     minLines = 5,
                     maxLines = 12,
@@ -295,9 +226,9 @@ fun ProjectEditorScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
-                        if (referenceType != ReferenceType.NONE && referenceFileName != null) {
+                        if (uiState.referenceType != ReferenceType.NONE && uiState.referenceFileName != null) {
                             Text(
-                                text = "${referenceType.name}: ${referenceDisplayName ?: referenceFileName}",
+                                text = "${uiState.referenceType.name}: ${uiState.referenceDisplayName ?: uiState.referenceFileName}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -313,18 +244,8 @@ fun ProjectEditorScreen(
                             ) {
                                 Text(text = stringResource(R.string.project_reference_pick))
                             }
-                            if (referenceFileName != null) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val fileToRemove = referenceFileName
-                                        if (fileToRemove != existingProject?.referenceFileName) {
-                                            container.audioFileManager.deleteReferenceFileSafely(fileToRemove)
-                                        }
-                                        referenceType = ReferenceType.NONE
-                                        referenceFileName = null
-                                        referenceDisplayName = null
-                                    },
-                                ) {
+                            if (uiState.referenceFileName != null) {
+                                OutlinedButton(onClick = viewModel::clearReference) {
                                     Text(text = stringResource(R.string.project_reference_clear))
                                 }
                             }
@@ -334,42 +255,15 @@ fun ProjectEditorScreen(
             }
 
             item {
-                val mins = targetMinutesText.toIntOrNull() ?: 0
-                val secs = (targetSecondsText.toIntOrNull() ?: 0).coerceIn(0, 59)
-                val totalDurationSec = (mins * 60 + secs).coerceAtLeast(10)
-
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        enabled = title.isNotBlank(),
-                        onClick = {
-                            scope.launch {
-                                val oldRef = existingProject?.referenceFileName
-                                if (oldRef != null && oldRef != referenceFileName) {
-                                    container.audioFileManager.deleteReferenceFileSafely(oldRef)
-                                }
-                                val now = System.currentTimeMillis()
-                                val entity = ProjectEntity(
-                                    id = existingProject?.id ?: 0L,
-                                    presetId = selectedPresetId,
-                                    title = title.trim(),
-                                    description = description.trim(),
-                                    scriptText = scriptText,
-                                    targetDurationSec = totalDurationSec,
-                                    referenceType = referenceType.name,
-                                    referenceFileName = referenceFileName,
-                                    referenceDisplayName = referenceDisplayName,
-                                    createdAt = existingProject?.createdAt ?: now,
-                                    updatedAt = now,
-                                )
-                                container.projectRepository.saveProject(entity)
-                                onNavigateBack()
-                            }
-                        },
+                        enabled = uiState.title.isNotBlank(),
+                        onClick = viewModel::saveProject,
                     ) {
                         Text(text = stringResource(R.string.project_save_cta))
                     }
 
-                    if (projectId > 0L && existingProject != null) {
+                    if (projectId > 0L && uiState.existingProject != null) {
                         OutlinedButton(onClick = { showDeleteDialog = true }) {
                             Text(text = stringResource(R.string.project_delete_cta))
                         }
@@ -378,44 +272,4 @@ fun ProjectEditorScreen(
             }
         }
     }
-}
-
-private fun resolveReferenceMetadata(
-    context: Context,
-    uri: Uri,
-): Triple<ReferenceType, String, String>? {
-    val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
-    val displayName = queryDisplayName(context, uri) ?: "referensi"
-    val fallbackExt = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
-        ?: displayName.substringAfterLast('.', missingDelimiterValue = "")
-
-    val type = when {
-        mime == "application/pdf" || fallbackExt.equals("pdf", ignoreCase = true) -> ReferenceType.PDF
-        mime.startsWith("image/") -> ReferenceType.IMAGE
-        mime.startsWith("audio/") -> ReferenceType.AUDIO
-        else -> return null
-    }
-    val safeExt = fallbackExt.ifBlank {
-        when (type) {
-            ReferenceType.PDF -> "pdf"
-            ReferenceType.IMAGE -> "jpg"
-            ReferenceType.AUDIO -> "mp3"
-            else -> "bin"
-        }
-    }
-    return Triple(type, safeExt, displayName)
-}
-
-private fun queryDisplayName(context: Context, uri: Uri): String? {
-    return runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) cursor.getString(idx) else null
-                } else {
-                    null
-                }
-            }
-    }.getOrNull()
 }

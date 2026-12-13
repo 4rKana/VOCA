@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">VOCA</string>
 
     <string name="nav_practice">Latihan</string>
@@ -10,7 +10,7 @@
     <string name="practice_subtitle">Pilih preset latihan atau lanjutkan proyek materi Anda.</string>
     <string name="practice_presets_section">Preset Latihan</string>
     <string name="practice_projects_section">Proyek Latihan</string>
-    <string name="practice_projects_empty">Belum ada proyek latihan tersimpan. Pembuatan proyek &amp; sesi latihan akan hadir di tahap berikutnya.</string>
+    <string name="practice_projects_empty">Belum ada proyek latihan. Ketuk Buat Proyek untuk menambahkan materi latihan Anda.</string>
     <string name="practice_preset_builtin">Bawaan</string>
     <string name="practice_preset_custom">Custom</string>
 
@@ -20,7 +20,7 @@
     <string name="record_solo_desc">Alur Studio: Rekam 48 kHz -> AI Denoiser -> Efek DSP -> A/B Player -> Export (.wav / .m4a).</string>
     <string name="record_mix_title">Mix Lagu (Fase 2)</string>
     <string name="record_mix_desc">Rekam vokal sambil memutar backing track dengan kalibrasi Sync Offset ±200 ms. Dijadwalkan pada Fase 2.</string>
-    <string name="record_models_ready_fmt">%1$d dari %2$d model AI Denoiser siap di perangkat.</string>
+    <string name="record_models_ready_fmt" tools:ignore="PluralsCandidate">%1$d dari %2$d model AI Denoiser siap di perangkat.</string>
     <string name="record_open_models_cta">Kelola Model AI</string>
 
     <string name="history_title">Riwayat Sesi</string>
@@ -31,8 +31,8 @@
     <string name="history_empty">Belum ada rekaman sesi yang tersimpan di perangkat ini.</string>
 
     <string name="models_title">Model AI Offline</string>
-    <string name="models_subtitle">Unduh model sesuai kebutuhan agar ukuran aplikasi tetap ringan. Pemrosesan audio berjalan 100% offline.</string>
-    <string name="models_device_spec_fmt">Perangkat: RAM %1$.1f GB · %2$d core CPU · %3$s</string>
+    <string name="models_subtitle" tools:ignore="PluralsCandidate">Unduh model sesuai kebutuhan agar ukuran aplikasi tetap ringan. Pemrosesan audio berjalan 100% offline.</string>
+    <string name="models_device_spec_fmt" tools:ignore="PluralsCandidate">Perangkat: RAM %1$.1f GB · %2$d core CPU · %3$s</string>
     <string name="models_status_ready">Siap dipakai</string>
     <string name="models_status_not_downloaded">Belum diunduh</string>
     <string name="models_status_downloading">Mengunduh… %1$d%%</string>
@@ -135,4 +135,16 @@
     <string name="ref_pdf_next">Berikutnya</string>
     <string name="ref_pdf_page_fmt">Halaman %1$d / %2$d</string>
     <string name="ref_video_unsupported">Referensi video dijadwalkan pada Fase 2.</string>
+
+    <string name="review_speed_label">Kecepatan Putar</string>
+    <string name="models_action_cancel_download">Batal</string>
+    <string name="models_info_title">Informasi Aplikasi &amp; Penyimpanan</string>
+    <string name="models_info_storage_fmt">Audio: %1$s · Model AI: %2$s</string>
+    <string name="models_info_version_fmt">Versi %1$s · 100%% pemrosesan offline · Backup cloud/transfer dinonaktifkan</string>
+    <string name="models_cleanup_orphans_cta">Bersihkan File Audio Yatim</string>
+    <string name="models_cleanup_orphans_result_fmt" tools:ignore="PluralsCandidate">%1$d file audio yatim dibersihkan.</string>
+    <string name="models_cleanup_orphans_none">Tidak ditemukan file audio yatim.</string>
+    <string name="marker_type_user_note">Catatan Pengguna</string>
+    <string name="marker_type_section">Penanda Bagian</string>
+    <string name="marker_type_long_pause">Jeda Panjang</string>
 </resources>

@@ -194,7 +194,12 @@ fun VocaNavGraph(
                 )
             }
             composable(route = VocaRoutes.MODELS) {
-                ModelManagerScreen(modelManager = container.modelManager)
+                ModelManagerScreen(
+                    modelManager = container.modelManager,
+                    audioFileManager = container.audioFileManager,
+                    sessionRepository = container.sessionRepository,
+                    recordingController = container.recordingController,
+                )
             }
             composable(
                 route = VocaRoutes.PRACTICE_PROJECT_EDITOR_PATTERN,

@@ -72,7 +72,6 @@ fetch_aar \
 fetch_aar \
     "onnxruntime-android-1.28.2.aar" \
     "01518867f78241138b6aa25925802e843a4fa9085af8d303d49e35bbb52aff4d" \
-    "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.28.2/onnxruntime-android-1.28.2.aar" \
     "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.28.2/onnxruntime-android-1.28.2.zip"
 
 echo "All native AARs ready in $LIBS_DIR."

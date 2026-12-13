@@ -164,7 +164,7 @@ fun PracticeHomeScreen(
             )
         }
 
-        items(presets, key = { it.id }) { preset ->
+        items(presets, key = { "preset_${it.id}" }) { preset ->
             PresetCard(
                 preset = preset,
                 onDeleteCustom = { pendingDeletePreset = preset },
@@ -191,7 +191,7 @@ fun PracticeHomeScreen(
                 }
             }
         } else {
-            items(projects, key = { it.id }) { project ->
+            items(projects, key = { "project_${it.id}" }) { project ->
                 ProjectCard(
                     project = project,
                     presetName = project.presetId?.let { presetNameById[it] },

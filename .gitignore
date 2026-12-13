@@ -7,9 +7,13 @@
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
+/.idea/appInsightsSettings.xml
+/.idea/deviceManager.xml
+/.idea/kotlinc.xml
 .DS_Store
 /build
 /*/build
+/*/bin/
 /captures
 .externalNativeBuild
 .cxx

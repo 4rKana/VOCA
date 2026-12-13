@@ -61,4 +61,15 @@ class RecordingSessionRepository(
         }
         return audioFileManager.findOrphanRecordingFiles(known)
     }
+
+    suspend fun cleanupOrphanRecordingFiles(activeRecordingFileName: String? = null): Int {
+        var deletedCount = 0
+        for (orphan in findOrphanRecordingFiles()) {
+            if (orphan.name == activeRecordingFileName) continue
+            if (audioFileManager.deleteRecordingFileSafely(orphan.name)) {
+                deletedCount++
+            }
+        }
+        return deletedCount
+    }
 }
