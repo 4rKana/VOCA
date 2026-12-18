@@ -19,7 +19,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "id.voca.audio"
+        applicationId = "app.project.kel2"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

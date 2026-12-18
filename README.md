@@ -1,8 +1,8 @@
-# VOCA — Studio Vokal & Pelatih Presentasi Audio Lokal (`id.voca.audio`)
+# VOCA — Studio Vokal & Pelatih Presentasi Audio Lokal (`app.project.kel2`)
 
 Aplikasi Android native berbasis **Kotlin** dan **Jetpack Compose (Material 3)** yang menggabungkan fondasi latihan terstruktur **VOCA** dengan mesin pemrosesan audio & AI Denoiser offline **RECO** dalam satu aplikasi terpadu dengan **2 Mode Utama**: **Mode Latihan** dan **Mode Record Studio**.
 
-> **Target Rilis (`D-010`):** Publikasi pada track **Production** Google Play Store (`id.voca.audio`, `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`, Java `17`).  
+> **Target Rilis (`D-010`):** Publikasi pada track **Production** Google Play Store (`app.project.kel2`, `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`, Java `17`).  
 > **Kebijakan Privasi:** Lihat [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) dan [docs/PLAYSTORE_CHECKLIST.md](docs/PLAYSTORE_CHECKLIST.md).
 
 ## Tim Pengembang

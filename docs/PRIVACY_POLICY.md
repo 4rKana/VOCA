@@ -1,6 +1,6 @@
 # Kebijakan Privasi / Privacy Policy — VOCA
 
-> **Status dokumen:** Diselaraskan dengan arsitektur terpadu VOCA (`id.voca.audio`: Mode Latihan & Mode Record Studio, 100% pemrosesan audio offline). Wajib ditinjau ulang terhadap *merged manifest* sebelum submit final ke Google Play Console.
+> **Status dokumen:** Diselaraskan dengan arsitektur terpadu VOCA (`app.project.kel2`: Mode Latihan & Mode Record Studio, 100% pemrosesan audio offline). Wajib ditinjau ulang terhadap *merged manifest* sebelum submit final ke Google Play Console.
 
 Terakhir diperbarui / Last updated: 10 Desember 2026
 
@@ -11,7 +11,7 @@ Terakhir diperbarui / Last updated: 10 Desember 2026
 VOCA adalah aplikasi Android terpadu untuk latihan vokal/presentasi (Mode Latihan) dan perekaman studio jernih (Mode Record Studio) yang seluruh pemrosesan audionya berjalan **100% lokal di perangkat (*on-device / offline*)**.
 
 ### 1. Identitas Pengembang & Kontak
-- **Aplikasi:** VOCA (`id.voca.audio`)
+- **Aplikasi:** VOCA (`app.project.kel2`)
 - **Tim Pengembang:** Tim Pengembang VOCA — LABKOMIF UIN Bandung (Arya Fabio Ismail, Fahri, Damar)
 - **Kontak:** Silakan hubungi tim pengembang melalui repositori proyek atau alamat email kontak resmi yang dicantumkan pada halaman Google Play Store VOCA.
 
@@ -38,7 +38,7 @@ VOCA adalah aplikasi Android terpadu untuk latihan vokal/presentasi (Mode Latiha
 VOCA is a unified Android application for vocal/presentation practice (Practice Mode) and clean vocal recording (Record Studio Mode) whose audio recording, analysis, and AI denoising run **100% locally on-device**.
 
 ### 1. Developer Identity & Contact
-- **Application:** VOCA (`id.voca.audio`)
+- **Application:** VOCA (`app.project.kel2`)
 - **Developer Team:** VOCA Development Team — LABKOMIF UIN Bandung (Arya Fabio Ismail, Fahri, Damar)
 - **Contact:** Please reach the development team through the project repository or the official developer contact email listed on the VOCA Google Play Store page.
 
