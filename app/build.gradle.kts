@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 plugins {
@@ -14,12 +15,11 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    // TODO(D-013): Replace com.android.voca with final unique Play Store applicationId before Play Console registration
-    namespace = "com.android.voca"
+    namespace = "id.voca.audio"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.android.voca"
+        applicationId = "id.voca.audio"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
@@ -41,9 +41,8 @@ android {
 
     buildTypes {
         release {
-            // TODO(VOCA-15): Enable R8 minification & resource shrinking after finalizing Room/Media3/JNI keep rules
             optimization {
-                enable = false
+                enable = true
             }
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -57,12 +56,33 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+            pickFirsts += "**/libonnxruntime.so"
+        }
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.generateKotlin", "true")
+}
+
 dependencies {
+    implementation(project(":dsp"))
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)

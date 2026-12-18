@@ -4,9 +4,15 @@
 # For more details, see
 #   https://d.android.com/r/tools/r8/keep-rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep sherpa-onnx & ONNX Runtime JNI classes when R8 minification is enabled
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class ai.onnxruntime.** { *; }
+
+# Room generated implementations & entities
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class * { *; }
+-dontwarn androidx.room.paging.**
+
+# Media3 ExoPlayer reflection/load control safety
+-keepclassmembers class androidx.media3.** { *; }
+-dontwarn androidx.media3.**

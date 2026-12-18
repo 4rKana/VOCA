@@ -1,57 +1,59 @@
 # Kebijakan Privasi / Privacy Policy — VOCA
 
-> **Status dokumen:** Draft baseline (`VOCA-14`). Sebelum dipublikasikan ke Play Console / GitHub Pages, seluruh pernyataan mengenai jaringan, unduhan model STT, backup, dan SDK pihak ketiga wajib diaudit ulang terhadap *merged manifest* dan build rilis final.
+> **Status dokumen:** Diselaraskan dengan arsitektur terpadu VOCA (`id.voca.audio`: Mode Latihan & Mode Record Studio, 100% pemrosesan audio offline). Wajib ditinjau ulang terhadap *merged manifest* sebelum submit final ke Google Play Console.
 
-Terakhir diperbarui / Last updated: 2 Desember 2026
+Terakhir diperbarui / Last updated: 10 Desember 2026
 
 ---
 
 ## Bahasa Indonesia
 
-VOCA adalah aplikasi latihan presentasi audio untuk Android yang dirancang dengan pendekatan pemrosesan lokal (*on-device / local-first*).
+VOCA adalah aplikasi Android terpadu untuk latihan vokal/presentasi (Mode Latihan) dan perekaman studio jernih (Mode Record Studio) yang seluruh pemrosesan audionya berjalan **100% lokal di perangkat (*on-device / offline*)**.
 
 ### 1. Identitas Pengembang & Kontak
-- **Aplikasi:** VOCA — Pelatih Presentasi Audio Lokal
-- **Tim Pengembang:** Tim Pengembang VOCA (Arya Fabio Ismail, Fahri, Damar)
-- **Kontak:** Silakan hubungi tim pengembang melalui repositori proyek ini atau alamat email kontak resmi yang dicantumkan pada halaman Google Play Store VOCA.
+- **Aplikasi:** VOCA (`id.voca.audio`)
+- **Tim Pengembang:** Tim Pengembang VOCA — LABKOMIF UIN Bandung (Arya Fabio Ismail, Fahri, Damar)
+- **Kontak:** Silakan hubungi tim pengembang melalui repositori proyek atau alamat email kontak resmi yang dicantumkan pada halaman Google Play Store VOCA.
 
 ### 2. Data & Izin yang Diakses
-- **Mikrofon (`RECORD_AUDIO`):** Digunakan hanya ketika pengguna secara aktif memulai sesi latihan presentasi untuk merekam suara serta melakukan analisis sinyal audio (dan transkripsi lokal bila diaktifkan) langsung di perangkat.
-- **Foreground Service Mikrofon (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`):** Digunakan agar sesi perekaman yang sedang berlangsung tetap stabil saat layar terkunci atau aplikasi diminimalkan, disertai notifikasi status perekaman.
-- **Notifikasi (`POST_NOTIFICATIONS`, opsional pada Android 13+):** Digunakan untuk menampilkan notifikasi status perekaman di *notification drawer*. Penolakan izin ini tidak mencegah fungsi perekaman lokal.
-- **Akses Jaringan (`INTERNET`, kondisional):** Apabila fitur transkripsi lokal (*Speech-to-Text*) menggunakan pengunduhan paket model satu kali di dalam aplikasi, koneksi internet hanya digunakan untuk mengunduh berkas model tersebut. VOCA tidak mengunggah rekaman suara, transkrip, maupun catatan presentasi pengguna ke server pengembang. *(Pernyataan ini wajib disesuaikan dengan mekanisme distribusi model pada build Production final.)*
+- **Mikrofon (`RECORD_AUDIO`):** Digunakan hanya ketika pengguna secara aktif memulai perekaman pada Mode Latihan maupun Mode Record Studio untuk merekam audio PCM 48 kHz mono ke penyimpanan privat aplikasi serta melakukan analisis sinyal dan pembersihan noise secara lokal.
+- **Foreground Service Mikrofon (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`):** Digunakan agar sesi perekaman yang sedang berlangsung tetap stabil ketika layar terkunci atau aplikasi berada di latar belakang, disertai notifikasi status aktif/jeda.
+- **Notifikasi (`POST_NOTIFICATIONS`, opsional pada Android 13+):** Digunakan untuk menampilkan notifikasi status perekaman pada *notification drawer*. Penolakan izin ini tidak mencegah fungsi perekaman lokal.
+- **Akses Jaringan (`INTERNET`):** Digunakan **secara eksklusif** ketika pengguna memilih untuk mengunduh file model AI Denoiser offline (`.onnx`, seperti GTCRN, DPDFNet, atau MossFormer2) ke penyimpanan privat perangkat (`filesDir/models/`). VOCA **tidak** mengirim, mengunggah, atau membagikan rekaman suara, skrip latihan, file referensi, maupun catatan pengguna ke server mana pun.
 
 ### 3. Penyimpanan, Pemrosesan & Pencadangan Data
-- Rekaman audio (`.wav`), daftar proyek presentasi, *cue cards*, hasil analisis, transkrip (bila tersedia), dan catatan evaluasi disimpan di penyimpanan internal privat aplikasi pada perangkat pengguna.
-- VOCA tidak mewajibkan pembuatan akun dan tidak menjual atau membagikan rekaman suara maupun data latihan pengguna kepada pihak ketiga.
-- Secara default, konfigurasi pencadangan (*Auto Backup*) mengecualikan berkas rekaman audio, berkas model, dan database latihan dari pencadangan cloud otomatis agar data latihan tetap berada di perangkat pengguna. *(Sesuaikan bila kebijakan `D-009` diubah.)*
+- Rekaman audio (`.wav`), file model AI yang diunduh (`.onnx`), proyek latihan, preset custom, referensi lampiran (PDF/gambar/audio), penanda linimasa, dan catatan evaluasi disimpan secara eksklusif di penyimpanan internal privat aplikasi pada perangkat pengguna.
+- VOCA tidak mewajibkan pembuatan akun, tidak mengandung pelacakan analitik/iklan pihak ketiga, dan tidak menjual atau membagikan data pengguna kepada pihak ketiga.
+- Konfigurasi pencadangan menetapkan `android:allowBackup="false"` serta aturan *exclude-all* (`root`, `file`, `database`, `sharedpref`, `external`) pada `backup_rules.xml` dan `data_extraction_rules.xml`, sehingga tidak ada data latihan atau rekaman yang dicadangkan ke cloud maupun ditransfer antarperangkat secara otomatis.
 
-### 4. Retensi & Penghapusan Data
-- Seluruh data latihan disimpan di perangkat pengguna selama pengguna memilih untuk menyimpannya.
-- Pengguna dapat menghapus sesi rekaman, proyek presentasi, atau seluruh data aplikasi kapan saja melalui fitur hapus di dalam aplikasi maupun melalui menu Pengaturan Android (*Clear Storage* / *Uninstall*).
+### 4. Retensi, Export & Penghapusan Data
+- Seluruh data disimpan di perangkat selama pengguna memilih untuk mempertahankannya.
+- Pengguna dapat mengekspor hasil audio studio (`.wav` atau `.m4a`) secara eksplisit melalui Android Storage Access Framework (SAF) ke lokasi yang dipilih sendiri.
+- Pengguna dapat menghapus sesi rekaman, proyek, preset custom, model AI yang telah diunduh, atau seluruh data aplikasi kapan saja melalui kontrol hapus di dalam aplikasi maupun menu Pengaturan Android (*Clear Storage* / *Uninstall*).
 
 ---
 
 ## English
 
-VOCA is an Android audio presentation coaching application designed with a local-first, on-device processing approach.
+VOCA is a unified Android application for vocal/presentation practice (Practice Mode) and clean vocal recording (Record Studio Mode) whose audio recording, analysis, and AI denoising run **100% locally on-device**.
 
 ### 1. Developer Identity & Contact
-- **Application:** VOCA — Local Audio Presentation Coach
-- **Developer Team:** VOCA Development Team (Arya Fabio Ismail, Fahri, Damar)
-- **Contact:** Please contact the development team via this project repository or the official developer contact email listed on the VOCA Google Play Store page.
+- **Application:** VOCA (`id.voca.audio`)
+- **Developer Team:** VOCA Development Team — LABKOMIF UIN Bandung (Arya Fabio Ismail, Fahri, Damar)
+- **Contact:** Please reach the development team through the project repository or the official developer contact email listed on the VOCA Google Play Store page.
 
 ### 2. Data & Permissions Accessed
-- **Microphone (`RECORD_AUDIO`):** Used solely when the user explicitly starts a presentation practice session to record audio and perform on-device audio signal analysis (and local speech-to-text transcription if enabled).
-- **Microphone Foreground Service (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`):** Used to keep an active recording session stable while the screen is locked or the app is in the background, accompanied by an active recording status notification.
-- **Notifications (`POST_NOTIFICATIONS`, optional on Android 13+):** Used to display the active recording notification in the notification drawer. Declining this permission does not block local recording.
-- **Network Access (`INTERNET`, conditional):** If on-device speech-to-text uses a one-time in-app model download, network access is used solely to download the model package. VOCA does not upload user audio recordings, transcripts, or practice notes to developer servers. *(This section must be verified against the final Production build and merged manifest.)*
+- **Microphone (`RECORD_AUDIO`):** Used solely when the user explicitly starts recording in Practice Mode or Record Studio Mode to capture 48 kHz mono PCM audio into app-private storage and perform on-device signal analysis and noise reduction.
+- **Microphone Foreground Service (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`):** Used to keep active recording sessions reliable when the screen is locked or the app moves to the background, accompanied by a persistent status notification.
+- **Notifications (`POST_NOTIFICATIONS`, optional on Android 13+):** Used to display the active/paused recording notification in the notification drawer. Declining this permission does not block local recording.
+- **Network Access (`INTERNET`):** Used **exclusively** when the user explicitly chooses to download offline AI Denoiser model files (`.onnx`, such as GTCRN, DPDFNet, or MossFormer2) into private app storage (`filesDir/models/`). VOCA **never** uploads, transmits, or shares user voice recordings, scripts, reference files, or notes to any external server.
 
 ### 3. Data Storage, Processing & Backup
-- Audio recordings (`.wav`), presentation projects, cue cards, analysis metrics, transcripts (when available), and evaluation notes are stored in the app's private internal storage on the user's device.
-- VOCA does not require an account and does not sell or share user audio recordings or practice data with third parties.
-- By default, Android Auto Backup rules exclude audio recordings, model files, and the local practice database from automatic cloud backup so practice data remains on the device. *(Update if backup policy `D-009` changes.)*
+- Audio recordings (`.wav`), downloaded AI models (`.onnx`), practice projects, custom presets, attached references (PDF/image/audio), timeline markers, and evaluation notes are stored strictly in app-private internal storage on the user's device.
+- VOCA requires no account, contains no third-party advertising or tracking SDKs, and does not sell or share user data with third parties.
+- The manifest sets `android:allowBackup="false"` and exclude-all rules (`root`, `file`, `database`, `sharedpref`, `external`) in `backup_rules.xml` and `data_extraction_rules.xml`, preventing automatic cloud backup and device-to-device data transfer.
 
-### 4. Data Retention & Deletion
-- All practice data remains on the user's device for as long as the user keeps it.
-- Users have full control to delete individual sessions, presentation projects, or all app data at any time through the in-app delete controls or Android Settings (*Clear Storage* / *Uninstall*).
+### 4. Data Retention, Export & Deletion
+- All practice and studio data remains on the user's device for as long as the user keeps it.
+- Users may explicitly export processed studio audio (`.wav` or `.m4a`) via the Android Storage Access Framework (SAF) to a destination of their choice.
+- Users have full control to delete individual sessions, projects, custom presets, downloaded AI models, or all app data at any time through in-app delete actions or Android Settings (*Clear Storage* / *Uninstall*).

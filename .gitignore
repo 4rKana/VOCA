@@ -7,8 +7,13 @@
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
+/.idea/appInsightsSettings.xml
+/.idea/deviceManager.xml
+/.idea/kotlinc.xml
 .DS_Store
 /build
+/*/build
+/*/bin/
 /captures
 .externalNativeBuild
 .cxx
@@ -30,3 +35,7 @@ setup-repo.sh
 *.bin
 *.tflite
 *.wav
+
+# === Native Binary AARs (fetched via scripts/fetch_native_aars.sh) ===
+app/libs/*.aar
+!app/libs/.gitkeep
